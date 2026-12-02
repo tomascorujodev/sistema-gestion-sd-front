@@ -284,6 +284,25 @@
   margin-left: auto;
 }
 
+/* Notas: tamaño fijo para ~200 caracteres; no se agranda a mano. */
+.ofm-notas {
+  resize: none;
+  height: calc(4 * 20px + 18px); /* 4 líneas + padding */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  line-height: 20px;
+}
+
+.ofm-contador {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ofm-contador.is-over { color: var(--color-text-danger); }
+
 .ofm-error {
   color: var(--color-text-danger);
   font-size: 13px;

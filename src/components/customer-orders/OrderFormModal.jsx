@@ -272,11 +272,8 @@ export default function OrderFormModal({
                                             {branches.map(b => <option key={b} value={b}>{b}</option>)}
                                         </select>
                                     </div>
-                                    <div className="form-group">
-                                        <label>Notas</label>
-                                        <textarea className="input-field" rows="3" maxLength={500} placeholder="Marca, tamaño, cuándo lo necesita…"
-                                            value={form.notes} onChange={e => set('notes', e.target.value)} />
-                                    </div>
+                                    <Notas label="Notas" placeholder="Marca, tamaño, cuándo lo necesita…"
+                                        value={form.notes} onChange={v => set('notes', v)} />
                                 </div>
                             </div>
                         ) : (
@@ -297,10 +294,7 @@ export default function OrderFormModal({
                                         onChange={items => set('items', items)}
                                     />
                                     {!esWeb && (
-                                        <div className="form-group">
-                                            <label>Descripción</label>
-                                            <textarea className="input-field" rows="2" value={form.description} onChange={e => set('description', e.target.value)} />
-                                        </div>
+                                        <Notas label="Descripción" value={form.description} onChange={v => set('description', v)} />
                                     )}
                                 </div>
 
@@ -395,10 +389,7 @@ export default function OrderFormModal({
                                         </label>
                                     )}
                                     {esWeb && (
-                                        <div className="form-group">
-                                            <label>Notas del pedido</label>
-                                            <textarea className="input-field" rows="2" maxLength={500} value={form.notes} onChange={e => set('notes', e.target.value)} />
-                                        </div>
+                                        <Notas label="Notas del pedido" value={form.notes} onChange={v => set('notes', v)} />
                                     )}
                                 </div>
                             </div>
@@ -437,6 +428,33 @@ export default function OrderFormModal({
                     </div>
                 </form>
             </div>
+        </div>
+    );
+}
+
+const MAX_NOTAS = 200;
+
+/**
+ * Notas / descripción: tamaño fijo (no se puede agrandar) pensado para 200
+ * caracteres, así no empuja ni tapa los otros campos al pasar de retiro a envío.
+ * Un texto viejo más largo se muestra entero (con scroll) y solo se puede acortar.
+ */
+function Notas({ label, value, onChange, placeholder }) {
+    const largo = value?.length ?? 0;
+    return (
+        <div className="form-group">
+            <label style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{label}</span>
+                <span className={`ofm-contador ${largo > MAX_NOTAS ? 'is-over' : ''}`}>{largo}/{MAX_NOTAS}</span>
+            </label>
+            <textarea className="input-field ofm-notas" rows={4} placeholder={placeholder}
+                value={value}
+                onChange={e => {
+                    const v = e.target.value;
+                    // Deja borrar un texto viejo largo, pero no agregarle. Lo pegado se corta en 200.
+                    if (v.length <= MAX_NOTAS || v.length < largo) onChange(v);
+                    else if (largo <= MAX_NOTAS) onChange(v.slice(0, MAX_NOTAS));
+                }} />
         </div>
     );
 }

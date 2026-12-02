@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { Package, Store, Search, Trash2, Lock, ShoppingCart, MessageSquarePlus } from 'lucide-react';
-import { formatMoney, motivoProductosBloqueados, MEDIOS_PANEL } from './orderUtils';
+import { formatMoney, motivoProductosBloqueados, MEDIOS_PANEL, esFraccionado, KG_MINIMO } from './orderUtils';
 import './OrderFormModal.css';
 
 const API = import.meta.env.VITE_API_URL;
@@ -549,7 +549,7 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, incluirI
     const agregar = (p) => {
         const existe = items.find(i => i.productId === p.id);
         onChange(existe
-            ? items.map(i => i.productId === p.id ? { ...i, quantity: Math.min(99, i.quantity + 1) } : i)
+            ? items.map(i => i.productId === p.id ? { ...i, quantity: Math.min(99, Math.round((i.quantity + 1) * 1000) / 1000) } : i)
             : [...items, { productId: p.id, name: p.name, sku: p.sku, quantity: 1, unitPrice: p.price, stock: p.stock, isActive: p.isActive }]);
         setBusqueda('');
         setAbierto(false);
@@ -564,7 +564,22 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, incluirI
         else if (e.key === 'Enter') { e.preventDefault(); agregar(vigentes[Math.min(activo, vigentes.length - 1)]); }
     };
 
-    const cantidad = (productId, q) => onChange(items.map(i => i.productId === productId ? { ...i, quantity: Math.max(1, Math.min(99, q || 1)) } : i));
+    // Unidades enteras; un fraccionado va en kg con hasta 3 decimales. Mientras
+    // se escribe se guarda el texto ("1," o "0.") para no pisar lo que se tipea;
+    // al salir del campo se normaliza.
+    const normalizar = (i, q) => esFraccionado(i.name)
+        ? Math.min(99, Math.max(KG_MINIMO, Math.round((q || 1) * 1000) / 1000))
+        : Math.max(1, Math.min(99, Math.round(q) || 1));
+    const escribir = (productId, texto) => onChange(items.map(i => {
+        if (i.productId !== productId) return i;
+        const q = parseFloat(texto.replace(',', '.'));
+        return { ...i, cantidadTexto: texto, quantity: q > 0 ? normalizar(i, q) : i.quantity };
+    }));
+    const confirmar = (productId) => onChange(items.map(i => {
+        if (i.productId !== productId) return i;
+        const { cantidadTexto: _texto, ...resto } = i;
+        return { ...resto, quantity: normalizar(i, i.quantity) };
+    }));
     const quitar = (productId) => onChange(items.filter(i => i.productId !== productId));
     // Precio que cobra el servidor (con descuentos de sección); si todavía no cotizó, el de lista.
     const precioDe = (i) => precios?.[i.productId] ?? i.unitPrice;
@@ -631,14 +646,26 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, incluirI
                             <div style={{ minWidth: 0 }}>
                                 <div className="ofm-item-name">{i.name}</div>
                                 <div className="ofm-item-meta">
-                                    {i.sku}{precioDe(i) != null ? ` · ${formatMoney(precioDe(i))} c/u` : ''}
+                                    {i.sku}{precioDe(i) != null ? ` · ${formatMoney(precioDe(i))} ${esFraccionado(i.name) ? 'el kg' : 'c/u'}` : ''}
                                     {i.stock != null && i.quantity > i.stock && (
                                         <span className="sin-stock"> · {i.stock > 0 ? `solo hay ${i.stock} en stock` : 'sin stock'}</span>
                                     )}
                                 </div>
                             </div>
-                            <input type="number" min="1" max="99" className="input-field" aria-label={`Cantidad de ${i.name}`} disabled={!!bloqueo}
-                                value={i.quantity} onChange={e => cantidad(i.productId, parseInt(e.target.value))} />
+                            {esFraccionado(i.name) ? (
+                                <div className="ofm-kg">
+                                    <input type="text" inputMode="decimal" className="input-field" aria-label={`Kilos de ${i.name}`} disabled={!!bloqueo}
+                                        value={i.cantidadTexto ?? String(i.quantity).replace('.', ',')}
+                                        onChange={e => escribir(i.productId, e.target.value)}
+                                        onBlur={() => confirmar(i.productId)} />
+                                    <span>kg</span>
+                                </div>
+                            ) : (
+                                <input type="number" min="1" max="99" step="1" className="input-field" aria-label={`Cantidad de ${i.name}`} disabled={!!bloqueo}
+                                    value={i.cantidadTexto ?? i.quantity}
+                                    onChange={e => escribir(i.productId, e.target.value)}
+                                    onBlur={() => confirmar(i.productId)} />
+                            )}
                             <span className="ofm-item-subtotal">{precioDe(i) != null ? formatMoney(precioDe(i) * i.quantity) : ''}</span>
                             {!bloqueo ? (
                                 <button type="button" className="icon-btn" title="Quitar" aria-label={`Quitar ${i.name}`} style={{ color: 'var(--color-text-danger)' }} onClick={() => quitar(i.productId)}>

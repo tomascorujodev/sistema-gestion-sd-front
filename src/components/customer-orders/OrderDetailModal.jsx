@@ -1,5 +1,5 @@
 import { Package, Store, Pencil } from 'lucide-react';
-import { formatMoney, esEnvio, direccion } from './orderUtils';
+import { formatMoney, esEnvio, direccion, formatCantidad } from './orderUtils';
 
 const etiqueta = { display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' };
 const valor = { margin: 0, fontWeight: 500, color: '#111827' };
@@ -83,7 +83,7 @@ export default function OrderDetailModal({ order, statusColor, onClose, onEdit }
                                     {order.items.map(i => (
                                         <tr key={i.id ?? i.productId}>
                                             <td>{i.name} <small style={{ color: '#6b7280' }}>{i.sku}</small></td>
-                                            <td style={{ textAlign: 'right' }}>{i.quantity}</td>
+                                            <td style={{ textAlign: 'right' }}>{formatCantidad(i.quantity, i.name)}</td>
                                             <td style={{ textAlign: 'right' }}>{formatMoney(i.unitPrice)}</td>
                                             <td style={{ textAlign: 'right' }}>{formatMoney(i.unitPrice * i.quantity)}</td>
                                         </tr>

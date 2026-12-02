@@ -10,8 +10,6 @@ const VACIO = {
     phone: '',
     email: '',
     dniOrCuit: '',
-    product: '',
-    productsAmount: '',
     shippingCost: '',
     description: '',
     isPaid: false,
@@ -38,8 +36,6 @@ function desdePedido(o) {
         phone: o.phone || '',
         email: o.email || '',
         dniOrCuit: o.dniOrCuit || '',
-        product: o.product || '',
-        productsAmount: String((o.amount || 0) - (o.shippingCost || 0)),
         shippingCost: o.shippingCost ? String(o.shippingCost) : '',
         description: o.description || '',
         isPaid: o.isPaid,
@@ -66,13 +62,17 @@ const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(1
 
 /**
  * Alta y edición de pedidos. order = null → alta (pedido del panel).
- * Pedido web: el monto lo calcula el servidor (vista previa con /quote);
- * productos y medio de pago solo si no está pagado ni esperando pago.
+ * El monto de los productos lo calcula el servidor con los productos del
+ * catálogo (vista previa con /quote); nunca se carga a mano.
+ * Pedido web: productos y medio de pago solo si no está pagado ni esperando pago.
+ * Pedido del panel: el costo de envío lo carga el operador.
  */
 export default function OrderFormModal({ order, employees, branches, defaultBranch, onClose, onSaved }) {
     const editando = !!order;
     const esWeb = order?.salesChannel === 'Web';
     const bloqueo = esWeb ? motivoProductosBloqueados(order) : null;
+    // Pedido del panel anterior al catálogo: conserva su monto hasta que se le cargan productos.
+    const sinDetalle = editando && !esWeb && !(order.items?.length > 0);
 
     const [form, setForm] = useState(() => (order ? desdePedido(order) : { ...VACIO, branch: defaultBranch || '' }));
     const [error, setError] = useState('');
@@ -87,8 +87,6 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
         phone: form.phone,
         email: form.email || null,
         dniOrCuit: form.dniOrCuit || null,
-        product: form.product,
-        productsAmount: parseFloat(form.productsAmount) || 0,
         shippingCost: envio ? (parseFloat(form.shippingCost) || 0) : 0,
         description: form.description,
         salesChannel: form.salesChannel,
@@ -105,16 +103,21 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
         addressNeighborhood: form.addressNeighborhood,
         addressZipCode: form.addressZipCode,
         notes: form.notes,
-        items: esWeb && !bloqueo ? form.items.map(i => ({ productId: i.productId, quantity: i.quantity })) : null,
-    }), [form, envio, esWeb, bloqueo]);
+        // null = no se tocan (pedido web bloqueado, o pedido viejo del panel al que no se le cargan productos).
+        items: bloqueo || (sinDetalle && form.items.length === 0)
+            ? null
+            : form.items.map(i => ({ productId: i.productId, quantity: i.quantity })),
+    }), [form, envio, bloqueo, sinDetalle]);
 
-    // Vista previa del total de un pedido web: depende de productos, medio de pago y entrega.
-    const claveCotizacion = esWeb ? JSON.stringify([payload.items, payload.paymentMode, payload.deliveryMethod]) : null;
+    // Vista previa del total: depende de productos, medio de pago y entrega (y del envío cargado, en el panel).
+    const faltanProductos = !editando && form.items.length === 0;
+    const claveCotizacion = JSON.stringify([payload.items, payload.paymentMode, payload.deliveryMethod, payload.shippingCost]);
     useEffect(() => {
-        if (!esWeb) return;
+        if (faltanProductos) return;
         const t = setTimeout(async () => {
             try {
-                const { data } = await axios.post(`${API}/api/customerorders/${order.id}/quote`, payload);
+                const url = editando ? `${API}/api/customerorders/${order.id}/quote` : `${API}/api/customerorders/quote`;
+                const { data } = await axios.post(url, payload);
                 setQuote({ amount: data.amount, shippingCost: data.shippingCost });
             } catch (err) {
                 setQuote({ error: typeof err.response?.data === 'string' ? err.response.data : null });
@@ -143,8 +146,6 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
             setSaving(false);
         }
     };
-
-    const totalPanel = (parseFloat(form.productsAmount) || 0) + (envio ? (parseFloat(form.shippingCost) || 0) : 0);
 
     return (
         <div className="modal-overlay">
@@ -186,28 +187,19 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
                         </div>
 
                         {/* Productos */}
-                        {esWeb ? (
-                            <ItemsEditor
-                                items={form.items}
-                                bloqueo={bloqueo}
-                                onChange={items => set('items', items)}
-                            />
-                        ) : (
-                            <>
-                                <div className="form-group">
-                                    <label style={labelStyle}>Producto *</label>
-                                    <input type="text" className="input-field" required value={form.product} onChange={e => set('product', e.target.value)} />
-                                </div>
-                                <div className="form-group">
-                                    <label style={labelStyle}>Monto de productos ($) *</label>
-                                    <input type="number" step="0.01" min="0" className="input-field" required placeholder="0.00"
-                                        value={form.productsAmount} onChange={e => set('productsAmount', e.target.value)} />
-                                </div>
-                                <div className="form-group">
-                                    <label style={labelStyle}>Descripción</label>
-                                    <textarea className="input-field" rows="3" value={form.description} onChange={e => set('description', e.target.value)} />
-                                </div>
-                            </>
+                        <ItemsEditor
+                            items={form.items}
+                            bloqueo={bloqueo}
+                            aviso={sinDetalle && form.items.length === 0
+                                ? `Pedido cargado antes del catálogo ("${order.product}"): conserva su monto. Si agregás productos, el monto se recalcula con ellos.`
+                                : null}
+                            onChange={items => set('items', items)}
+                        />
+                        {!esWeb && (
+                            <div className="form-group">
+                                <label style={labelStyle}>Descripción</label>
+                                <textarea className="input-field" rows="3" value={form.description} onChange={e => set('description', e.target.value)} />
+                            </div>
                         )}
 
                         {/* Entrega */}
@@ -319,23 +311,16 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
 
                         {/* Total */}
                         <div style={{ background: '#f9fafb', borderRadius: '0.5rem', padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                            {esWeb ? (
-                                quote?.error !== undefined ? (
-                                    <span style={{ color: '#b91c1c', fontSize: '0.875rem' }}>{quote.error || 'No se pudo calcular el total.'}</span>
-                                ) : (
-                                    <>
-                                        <span style={{ color: '#4b5563', fontSize: '0.875rem' }}>
-                                            Se calcula automáticamente{quote?.shippingCost > 0 ? ` (incluye envío ${formatMoney(quote.shippingCost)})` : ''}
-                                        </span>
-                                        <strong style={{ fontSize: '1.1rem' }}>{quote ? formatMoney(quote.amount) : '…'}</strong>
-                                    </>
-                                )
+                            {faltanProductos ? (
+                                <span style={{ color: '#4b5563', fontSize: '0.875rem' }}>Agregá productos para calcular el total.</span>
+                            ) : quote?.error !== undefined ? (
+                                <span style={{ color: '#b91c1c', fontSize: '0.875rem' }}>{quote.error || 'No se pudo calcular el total.'}</span>
                             ) : (
                                 <>
                                     <span style={{ color: '#4b5563', fontSize: '0.875rem' }}>
-                                        Total{envio && parseFloat(form.shippingCost) > 0 ? ' (productos + envío)' : ''}
+                                        Total, se calcula automáticamente{quote?.shippingCost > 0 ? ` (incluye envío ${formatMoney(quote.shippingCost)})` : ''}
                                     </span>
-                                    <strong style={{ fontSize: '1.1rem' }}>{formatMoney(totalPanel)}</strong>
+                                    <strong style={{ fontSize: '1.1rem' }}>{quote ? formatMoney(quote.amount) : '…'}</strong>
                                 </>
                             )}
                         </div>
@@ -344,7 +329,7 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
                     </div>
                     <div className="modal-footer">
                         <button type="button" onClick={onClose} className="btn btn-secondary">Cancelar</button>
-                        <button type="submit" className="btn btn-primary" disabled={saving || (esWeb && quote?.error !== undefined)}>
+                        <button type="submit" className="btn btn-primary" disabled={saving || faltanProductos || quote?.error !== undefined}>
                             {saving ? 'Guardando…' : editando ? 'Guardar cambios' : 'Crear Pedido'}
                         </button>
                     </div>
@@ -354,8 +339,8 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
     );
 }
 
-/** Productos de un pedido web: buscar en el catálogo, cambiar cantidades, quitar. */
-function ItemsEditor({ items, bloqueo, onChange }) {
+/** Productos del pedido: buscar en el catálogo, cambiar cantidades, quitar. */
+function ItemsEditor({ items, bloqueo, aviso, onChange }) {
     const [busqueda, setBusqueda] = useState('');
     const [resultados, setResultados] = useState([]);
     const ultimo = useRef(0);
@@ -393,7 +378,12 @@ function ItemsEditor({ items, bloqueo, onChange }) {
 
     return (
         <div style={seccionStyle}>
-            <label style={{ ...labelStyle, marginBottom: '0.5rem' }}>Productos</label>
+            <label style={{ ...labelStyle, marginBottom: '0.5rem' }}>Productos *</label>
+            {aviso && (
+                <p style={{ color: '#1e40af', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.375rem', padding: '0.5rem 0.75rem', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>
+                    {aviso}
+                </p>
+            )}
             {bloqueo && (
                 <p style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '0.375rem', padding: '0.5rem 0.75rem', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>
                     <Lock size={14} /> {bloqueo}

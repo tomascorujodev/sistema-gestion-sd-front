@@ -21,7 +21,7 @@ Toda dependencia directa de npm tiene que estar en esta tabla con versión exact
 | lucide-react | 0.554.0 | ISC | Íconos | — | Existente — revisar |
 | react | 19.2.0 | MIT | UI | — | Existente — revisar |
 | react-dom | 19.2.0 | MIT | UI | — | Existente — revisar |
-| react-router-dom | 7.18.4 | MIT | Rutas del panel | — | **Actualizada** 2026-10-25 (7.9.6 → 7.18.4, vulnerabilidades altas) |
+| react-router-dom | 7.18.7 | MIT | Rutas del panel | — | **Actualizada** 2026-12-02 (7.18.4 → 7.18.7, vulnerabilidades altas) |
 
 ## Desarrollo / build (no llegan al navegador)
 
@@ -52,3 +52,4 @@ Fijadas por SHA de commit. El workflow de Azure (`azure-static-web-apps-*.yml`) 
 - **2026-10-25** — `npm audit fix` (sin saltos de versión mayor) + versiones exactas en `package.json`. Antes: 21 vulnerabilidades (16 altas); después: 0. Transitivas nuevas: `https-proxy-agent` 5.0.1 y `agent-base` (de axios, solo se usan en Node, no en el navegador), `@humanfs/types` (eslint) y binarios opcionales de rollup para otras plataformas (no se instalan en Windows).
 - **2026-10-26** — CI de staging: actions/checkout v7.0.1, actions/setup-node v7.1.0 (por SHA), cloudflared 2026.10.0 en el runner.
 - **2026-11-03** — `follow-redirects` (transitiva de axios) 1.16.1 → 1.16.2 solo en el lockfile (`npm update follow-redirects`), aprobada por el responsable. Vulnerabilidad alta GHSA-mrwp-f3q8-3g9p que frenaba el `npm audit` del CI. Excepción a las 2 semanas (publicada 2026-10-25): es el arreglo de seguridad. Quedan 6 moderadas de `minimatch` en eslint (solo desarrollo, sin arreglo publicado).
+- **2026-12-02** — Aprobado por el responsable para destrabar el `npm audit` del CI. `react-router-dom` y `react-router` pasan de 7.18.4 a 7.18.7 (patch, versión exacta): corrige 2 vulnerabilidades altas, GHSA-2rq8-3rm6-2w8f y GHSA-qhgm-jj2j-75wj. `cross-spawn`, transitiva de eslint y solo de desarrollo, pasa de 7.0.6 a 7.1.2 en el lockfile (`npm audit fix`): corrige la crítica GHSA-ghv9-86vm-4v8m. Rige la excepción a las 2 semanas porque son arreglos de seguridad.

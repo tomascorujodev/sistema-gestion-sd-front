@@ -1,8 +1,12 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Plus, Trash2, Eye, Package, DollarSign, CheckCircle, Check, Store, X } from 'lucide-react';
+import { Plus, Trash2, Eye, Package, DollarSign, CheckCircle, Check, Store, X, Pencil } from 'lucide-react';
 import '../Products.css';
 import { useAuth } from '../context/AuthContext';
+import OrderFormModal from '../components/customer-orders/OrderFormModal';
+import OrderDetailModal from '../components/customer-orders/OrderDetailModal';
+import TrashModal from '../components/customer-orders/TrashModal';
+import { ESTADOS_BORRABLES, DIAS_PAPELERA, esEnvio, formatMoney } from '../components/customer-orders/orderUtils';
 
 // Estados que se pueden filtrar. "Esperando pago" y "Pago vencido" los pone la tienda web (Openpay), no se eligen a mano.
 const ESTADOS_FILTRO = ['Pendiente', 'En Preparación', 'Listo', 'Entregado', 'Cancelado', 'Esperando pago', 'Pago vencido'];
@@ -14,20 +18,10 @@ export default function CustomerOrders() {
     const [employees, setEmployees] = useState([]);
     const [availableBranches, setAvailableBranches] = useState([]); // NEW
     const [loading, setLoading] = useState(true);
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [formData, setFormData] = useState({
-        customerName: '',
-        phone: '',
-        product: '',
-        amount: '',
-        description: '',
-        isPaid: false,
-        employeeInChargeId: '',
-        paymentMode: 'Efectivo',
-        salesChannel: 'Tienda',
-        status: 'Pendiente',
-        branch: user?.branch || ''
-    });
+    // null: cerrado · { order: null }: alta · { order }: edición
+    const [formModal, setFormModal] = useState(null);
+    const [trashOpen, setTrashOpen] = useState(false);
+    const isAdmin = user?.role === 'Admin';
     const [filterStatus, setFilterStatus] = useState('all');
     const [filterShipping, setFilterShipping] = useState('all');
     const [filterBranch, setFilterBranch] = useState('all');
@@ -55,12 +49,6 @@ export default function CustomerOrders() {
         setAvailableBranches(Array.from(new Set(['Sucursal Tucumán', 'Sucursal Independencia', ...fromOrders])));
     }, [orders]);
 
-    // Asigna la sucursal del usuario al form apenas el user esté disponible
-    // (el estado inicial corre antes de que AuthContext cargue al user).
-    useEffect(() => {
-        if (user?.branch) setFormData(f => ({ ...f, branch: user.branch }));
-    }, [user]);
-
     const showToast = (message, type = 'success') => {
         setToast({ show: true, message, type });
         setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 4000);
@@ -85,34 +73,16 @@ export default function CustomerOrders() {
         }
     };
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        try {
-            const data = {
-                ...formData,
-                amount: parseFloat(formData.amount) || 0,
-                employeeInChargeId: formData.employeeInChargeId ? parseInt(formData.employeeInChargeId) : null
-            };
-            const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/customerorders`, data);
-            // Fallback de branch por si el backend no lo devuelve en el echo
-            setOrders([{ ...response.data, branch: response.data?.branch || data.branch }, ...orders]);
-            setIsModalOpen(false);
-            setFormData({
-                customerName: '',
-                phone: '',
-                product: '',
-                amount: '',
-                description: '',
-                isPaid: false,
-                employeeInChargeId: '',
-                paymentMode: 'Efectivo',
-                salesChannel: 'Tienda',
-                status: 'Pendiente',
-                branch: user?.branch || ''
-            });
-        } catch (err) {
-            showToast('Error al crear el pedido. Verifique los datos.', 'error');
-        }
+    const handleSaved = (saved, editado) => {
+        // El alta devuelve el pedido sin la nav del encargado: se completa con la lista.
+        const conEncargado = {
+            ...saved,
+            employeeInCharge: saved.employeeInCharge ?? employees.find(e => e.id === saved.employeeInChargeId) ?? null,
+        };
+        setOrders(prev => editado ? prev.map(o => o.id === saved.id ? conEncargado : o) : [conEncargado, ...prev]);
+        if (viewModal.show && viewModal.order?.id === saved.id) setViewModal({ show: true, order: conEncargado });
+        setFormModal(null);
+        showToast(editado ? 'Pedido actualizado' : 'Pedido creado');
     };
 
     const handleStatusChange = async (id, newStatus) => {
@@ -133,15 +103,11 @@ export default function CustomerOrders() {
         // Optimista
         setOrders(prev => prev.map(o => o.id === order.id ? { ...o, branch: newBranch } : o));
         try {
-            // PUT completo: mandamos toda la orden (el backend marca Modified
-            // todas las columnas) cambiando solo branch. Sacamos la nav anidada.
-            const payload = { ...order, branch: newBranch };
-            delete payload.employeeInCharge;
-            await axios.put(`${import.meta.env.VITE_API_URL}/api/customerorders/${order.id}`, payload);
+            await axios.patch(`${import.meta.env.VITE_API_URL}/api/customerorders/${order.id}/branch`, { branch: newBranch });
             showToast('Sucursal actualizada');
         } catch (err) {
             setOrders(prev => prev.map(o => o.id === order.id ? { ...o, branch: prevBranch } : o));
-            showToast('Error al actualizar la sucursal.', 'error');
+            showToast(typeof err.response?.data === 'string' ? err.response.data : 'Error al actualizar la sucursal.', 'error');
         }
     };
 
@@ -187,7 +153,7 @@ export default function CustomerOrders() {
             const id = deleteModal.orderId;
             await axios.delete(`${import.meta.env.VITE_API_URL}/api/customerorders/${id}`);
             setOrders(orders.filter(o => o.id !== id));
-            showToast('Pedido eliminado correctamente');
+            showToast(`Pedido #${id} movido a la papelera`);
             setDeleteModal({ show: false, orderId: null });
         } catch (err) {
             setDeleteModal({ show: false, orderId: null });
@@ -195,13 +161,13 @@ export default function CustomerOrders() {
         }
     };
 
+    const puedeBorrar = (o) => isAdmin || ESTADOS_BORRABLES.includes(o.status);
+
     const filteredOrders = orders.filter(o => {
         const matchesStatus = filterStatus === 'all' || o.status === filterStatus;
         const matchesShipping = filterShipping === 'all'
             ? true
-            : filterShipping === 'shipping'
-                ? !!o.addressStreet // Has address => Shipping
-                : !o.addressStreet; // No address => Pickup
+            : filterShipping === 'shipping' ? esEnvio(o) : !esEnvio(o);
         const matchesBranch = filterBranch === 'all' || o.branch === filterBranch;
         return matchesStatus && matchesShipping && matchesBranch;
     });
@@ -225,10 +191,16 @@ export default function CustomerOrders() {
         <div className="container">
             <div className="page-header">
                 <h1>Pedidos de Clientes</h1>
-                <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
-                    <Plus size={16} style={{ marginRight: '0.5rem' }} />
-                    Nuevo Pedido
-                </button>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button className="btn btn-secondary" onClick={() => setTrashOpen(true)}>
+                        <Trash2 size={16} style={{ marginRight: '0.5rem' }} />
+                        Papelera
+                    </button>
+                    <button className="btn btn-primary" onClick={() => setFormModal({ order: null })}>
+                        <Plus size={16} style={{ marginRight: '0.5rem' }} />
+                        Nuevo Pedido
+                    </button>
+                </div>
             </div>
 
             <div style={{ marginBottom: '1.5rem' }}>
@@ -300,6 +272,7 @@ export default function CustomerOrders() {
                             <th>Cliente</th>
                             <th>Teléfono</th>
                             <th>Producto</th>
+                            <th>Entrega</th>
                             <th>Sucursal</th>
                             <th>Encargado</th>
                             <th>Canal</th>
@@ -316,6 +289,17 @@ export default function CustomerOrders() {
                                 <td>{order.customerName}</td>
                                 <td>{order.phone}</td>
                                 <td>{order.product}</td>
+                                <td>
+                                    {esEnvio(order) ? (
+                                        <span title="Envío a domicilio" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: '#1d4ed8', fontSize: '0.75rem', fontWeight: 600 }}>
+                                            <Package size={14} /> Envío
+                                        </span>
+                                    ) : (
+                                        <span title="Retiro en sucursal" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: '#15803d', fontSize: '0.75rem', fontWeight: 600 }}>
+                                            <Store size={14} /> Retiro
+                                        </span>
+                                    )}
+                                </td>
                                 <td>
                                     <select
                                         value={order.branch || ''}
@@ -338,7 +322,7 @@ export default function CustomerOrders() {
                                 </td>
                                 <td>{order.employeeInCharge?.name || '-'}</td>
                                 <td>{order.salesChannel}</td>
-                                <td style={{ fontWeight: 600 }}>${order.amount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) || '0.00'}</td>
+                                <td style={{ fontWeight: 600 }}>{formatMoney(order.amount)}</td>
                                 <td>
                                     <span className={`status-badge ${order.isPaid ? 'received' : 'pending'}`}>
                                         {order.isPaid ? 'Pagado' : 'Pendiente'}
@@ -382,7 +366,10 @@ export default function CustomerOrders() {
                                         <button className="icon-btn" title="Ver detalles" onClick={() => handleViewDetails(order)}>
                                             <Eye size={16} />
                                         </button>
-                                        {order.status === 'Listo' && (
+                                        <button className="icon-btn" title="Editar pedido" onClick={() => setFormModal({ order })}>
+                                            <Pencil size={16} />
+                                        </button>
+                                        {puedeBorrar(order) && (
                                             <button
                                                 className="icon-btn"
                                                 title="Eliminar pedido"
@@ -404,7 +391,7 @@ export default function CustomerOrders() {
                 <div className="modal-overlay" style={{ zIndex: 3000 }}>
                     <div className="modal-content" style={{ maxWidth: '400px' }}>
                         <div className="modal-header">
-                            <h2>Confirmar Eliminación</h2>
+                            <h2>Mover a la papelera</h2>
                             <button onClick={() => setDeleteModal({ show: false, orderId: null })} className="close-btn">×</button>
                         </div>
                         <div className="modal-body" style={{ padding: '1.5rem', textAlign: 'center' }}>
@@ -412,8 +399,8 @@ export default function CustomerOrders() {
                                 <Trash2 size={32} color="#dc2626" />
                             </div>
                             <p style={{ color: '#4b5563', marginBottom: '2rem', fontSize: '1rem', lineHeight: '1.5' }}>
-                                ¿Está seguro de que desea eliminar este pedido? <br />
-                                <strong>Esta acción no se puede deshacer.</strong>
+                                ¿Eliminar el pedido #{deleteModal.orderId}? <br />
+                                Va a la <strong>papelera</strong>: se puede restaurar durante {DIAS_PAPELERA} días y después se borra definitivamente.
                             </p>
                             <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
                                 <button
@@ -435,235 +422,34 @@ export default function CustomerOrders() {
                 </div>
             )}
 
-            {isModalOpen && (
-                <div className="modal-overlay">
-                    <div className="modal-content" style={{ maxWidth: '600px' }}>
-                        <div className="modal-header">
-                            <h2>Nuevo Pedido de Cliente</h2>
-                            <button onClick={() => setIsModalOpen(false)} className="close-btn">X</button>
-                        </div>
-                        <form onSubmit={handleSubmit} className="modal-form">
-                            <div className="modal-body">
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                                <div className="form-group">
-                                    <label>Nombre Cliente *</label>
-                                    <input
-                                        type="text"
-                                        value={formData.customerName}
-                                        onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
-                                        required
-                                        className="input-field"
-                                    />
-                                </div>
-                                <div className="form-group">
-                                    <label>Teléfono *</label>
-                                    <input
-                                        type="text"
-                                        value={formData.phone}
-                                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                                        required
-                                        className="input-field"
-                                    />
-                                </div>
-                            </div>
-                            <div className="form-group">
-                                <label>Producto *</label>
-                                <input
-                                    type="text"
-                                    value={formData.product}
-                                    onChange={(e) => setFormData({ ...formData, product: e.target.value })}
-                                    required
-                                    className="input-field"
-                                />
-                            </div>
-                            <div className="form-group">
-                                <label>Monto ($) *</label>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    value={formData.amount}
-                                    onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                                    required
-                                    className="input-field"
-                                    placeholder="0.00"
-                                />
-                            </div>
-                            <div className="form-group">
-                                <label>Descripción</label>
-                                <textarea
-                                    value={formData.description}
-                                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                                    className="input-field"
-                                    rows="3"
-                                />
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                                <div className="form-group">
-                                    <label>Encargado</label>
-                                    <select
-                                        value={formData.employeeInChargeId}
-                                        onChange={(e) => setFormData({ ...formData, employeeInChargeId: e.target.value })}
-                                        className="input-field"
-                                    >
-                                        <option value="">Sin asignar</option>
-                                        {employees.map(emp => (
-                                            <option key={emp.id} value={emp.id}>{emp.name}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="form-group">
-                                    <label>Modo de Pago</label>
-                                    <select
-                                        value={formData.paymentMode}
-                                        onChange={(e) => setFormData({ ...formData, paymentMode: e.target.value })}
-                                        className="input-field"
-                                    >
-                                        <option value="Efectivo">Efectivo</option>
-                                        <option value="Tarjeta">Tarjeta</option>
-                                        <option value="Transferencia">Transferencia</option>
-                                    </select>
-                                </div>
-                                <div className="form-group">
-                                    <label>Canal de Venta</label>
-                                    <select
-                                        value={formData.salesChannel}
-                                        onChange={(e) => setFormData({ ...formData, salesChannel: e.target.value })}
-                                        className="input-field"
-                                    >
-                                        <option value="Tienda">Tienda</option>
-                                        <option value="WhatsApp">WhatsApp</option>
-                                        <option value="Teléfono">Teléfono</option>
-                                        <option value="Instagram">Instagram</option>
-                                    </select>
-                                </div>
-                                <div className="form-group">
-                                    <label>Sucursal</label>
-                                    <select
-                                        value={formData.branch}
-                                        onChange={(e) => setFormData({ ...formData, branch: e.target.value })}
-                                        className="input-field"
-                                        required
-                                    >
-                                        <option value="">Seleccione sucursal</option>
-                                        {availableBranches.map((b, i) => (
-                                            <option key={i} value={b}>{b}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="form-group">
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                        <input
-                                            type="checkbox"
-                                            checked={formData.isPaid}
-                                            onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
-                                        />
-                                        Pagado
-                                    </label>
-                                </div>
-                            </div>
-                            </div>
-                            <div className="modal-footer">
-                                <button type="button" onClick={() => setIsModalOpen(false)} className="btn btn-secondary">
-                                    Cancelar
-                                </button>
-                                <button type="submit" className="btn btn-primary">
-                                    Crear Pedido
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+            {formModal && (
+                <OrderFormModal
+                    key={formModal.order?.id ?? 'nuevo'}
+                    order={formModal.order}
+                    employees={employees}
+                    branches={availableBranches}
+                    defaultBranch={user?.branch || ''}
+                    onClose={() => setFormModal(null)}
+                    onSaved={handleSaved}
+                />
+            )}
+
+            {trashOpen && (
+                <TrashModal
+                    isAdmin={isAdmin}
+                    onClose={() => setTrashOpen(false)}
+                    onRestored={fetchOrders}
+                    showToast={showToast}
+                />
             )}
 
             {viewModal.show && viewModal.order && (
-                <div className="modal-overlay">
-                    <div className="modal-content" style={{ maxWidth: '600px', padding: '0' }}>
-                        <div className="modal-header">
-                            <h2>Detalles del Pedido</h2>
-                            <button onClick={() => setViewModal({ show: false, order: null })} className="close-btn">×</button>
-                        </div>
-                        <div className="order-details" style={{ padding: '2rem', maxHeight: '75vh', overflowY: 'auto' }}>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '2rem' }}>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Cliente</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{viewModal.order.customerName}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Teléfono</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{viewModal.order.phone}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Monto</strong>
-                                    <p style={{ margin: 0, fontWeight: 600, color: '#111827' }}>${viewModal.order.amount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) || '0.00'}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Producto</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{viewModal.order.product}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Fecha</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{new Date(viewModal.order.orderDate).toLocaleString('es-AR')}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Sucursal</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{viewModal.order.branch || '-'}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Encargado</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{viewModal.order.employeeInCharge?.name || 'Sin asignar'}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Canal de Venta</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{viewModal.order.salesChannel}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Modo de Pago</strong>
-                                    <p style={{ margin: 0, fontWeight: 500, color: '#111827' }}>{viewModal.order.paymentMode}</p>
-                                </div>
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Estado de Pago</strong>
-                                    <span className={`status-badge ${viewModal.order.isPaid ? 'received' : 'pending'}`} style={{ display: 'inline-block', marginTop: '0.25rem' }}>
-                                        {viewModal.order.isPaid ? 'Pagado' : 'Pendiente'}
-                                    </span>
-                                </div>
-                                {viewModal.order.shippingCost > 0 && (
-                                    <div>
-                                        <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Costo de Envío</strong>
-                                        <span style={{ color: '#0ea5e9', fontWeight: 700, fontSize: '0.875rem' }}>
-                                            ${viewModal.order.shippingCost.toLocaleString('es-AR', {minimumFractionDigits: 2})}
-                                        </span>
-                                    </div>
-                                )}
-                                <div>
-                                    <strong style={{ display: 'block', color: '#6b7280', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Estado del Pedido</strong>
-                                    <span
-                                        style={{
-                                            padding: '0.25rem 0.75rem',
-                                            borderRadius: '9999px',
-                                            backgroundColor: getStatusColor(viewModal.order.status),
-                                            color: 'white',
-                                            fontWeight: 600,
-                                            fontSize: '0.875rem',
-                                            display: 'inline-block',
-                                            marginTop: '0.25rem'
-                                        }}
-                                    >
-                                        {viewModal.order.status}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div style={{ backgroundColor: '#f9fafb', padding: '1.5rem', borderRadius: '0.5rem', marginBottom: '1.5rem' }}>
-                                <strong style={{ display: 'block', color: '#374151', marginBottom: '0.5rem' }}>Descripción</strong>
-                                <p style={{ whiteSpace: 'pre-wrap', margin: 0, color: '#4b5563', lineHeight: '1.5' }}>
-                                    {viewModal.order.description || 'Sin descripción'}
-                                </p>
-                            </div>
-
-
-                        </div>
-                    </div>
-                </div>
+                <OrderDetailModal
+                    order={viewModal.order}
+                    statusColor={getStatusColor(viewModal.order.status)}
+                    onClose={() => setViewModal({ show: false, order: null })}
+                    onEdit={() => setFormModal({ order: viewModal.order })}
+                />
             )}
 
             {paymentModal.show && paymentModal.order && (

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { Package, Store, Search, Trash2, Lock, ShoppingCart, MessageSquarePlus } from 'lucide-react';
 import { formatMoney, motivoProductosBloqueados, MEDIOS_PANEL } from './orderUtils';
@@ -477,8 +478,11 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
     const [activo, setActivo] = useState(0);
     const ultimo = useRef(0);
     const contenedor = useRef(null);
+    const inputRef = useRef(null);
+    const menuRef = useRef(null);
 
     const texto = busqueda.trim();
+    const mostrar = abierto && texto.length >= 2;
     useEffect(() => {
         if (bloqueo || texto.length < 2) return;
         const id = ++ultimo.current;
@@ -493,9 +497,12 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
         return () => clearTimeout(t);
     }, [texto, bloqueo]);
 
-    // Cerrar el desplegable al hacer clic afuera.
+    // Cerrar el desplegable al hacer clic afuera (el desplegable está en un portal: también cuenta como adentro).
     useEffect(() => {
-        const cerrar = (e) => { if (contenedor.current && !contenedor.current.contains(e.target)) setAbierto(false); };
+        const cerrar = (e) => {
+            if (contenedor.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+            setAbierto(false);
+        };
         document.addEventListener('mousedown', cerrar);
         return () => document.removeEventListener('mousedown', cerrar);
     }, []);
@@ -503,6 +510,36 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
     const vigentes = texto.length >= 2 && resultados.texto === texto ? resultados.lista : [];
     const buscando = texto.length >= 2 && resultados.texto !== texto;
     const sinResultados = texto.length >= 2 && !buscando && vigentes.length === 0;
+
+    // El desplegable va en un portal con position: fixed, así el overflow del
+    // modal no lo recorta. Se ubica pegado al buscador: abajo si entra, si no
+    // arriba; se reubica al scrollear el modal o cambiar el tamaño de la ventana.
+    useLayoutEffect(() => {
+        if (!mostrar) return;
+        const ubicar = () => {
+            const input = inputRef.current;
+            const menu = menuRef.current;
+            if (!input || !menu) return;
+            const r = input.getBoundingClientRect();
+            const margen = 8;
+            const abajo = window.innerHeight - r.bottom - margen;
+            const arriba = r.top - margen;
+            const haciaArriba = abajo < 240 && arriba > abajo;
+            menu.style.left = `${r.left}px`;
+            menu.style.width = `${r.width}px`;
+            menu.style.maxHeight = `${Math.max(120, Math.min(320, (haciaArriba ? arriba : abajo) - 4))}px`;
+            menu.style.top = haciaArriba ? 'auto' : `${r.bottom + 4}px`;
+            menu.style.bottom = haciaArriba ? `${window.innerHeight - r.top + 4}px` : 'auto';
+        };
+        ubicar();
+        const alScrollear = (e) => { if (!menuRef.current?.contains(e.target)) ubicar(); };
+        window.addEventListener('scroll', alScrollear, true);
+        window.addEventListener('resize', ubicar);
+        return () => {
+            window.removeEventListener('scroll', alScrollear, true);
+            window.removeEventListener('resize', ubicar);
+        };
+    }, [mostrar, vigentes.length, buscando, sinResultados]);
 
     const agregar = (p) => {
         const existe = items.find(i => i.productId === p.id);
@@ -537,6 +574,7 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
                 <div className="ofm-search" ref={contenedor}>
                     <Search size={14} className="ofm-search-icon" />
                     <input
+                        ref={inputRef}
                         type="text"
                         className="input-field"
                         placeholder="Buscar producto por nombre o SKU…"
@@ -548,8 +586,8 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
                         onFocus={() => setAbierto(true)}
                         onKeyDown={onKeyDown}
                     />
-                    {abierto && texto.length >= 2 && (
-                        <div className="ofm-dropdown" role="listbox">
+                    {mostrar && createPortal(
+                        <div className="ofm-dropdown" role="listbox" ref={menuRef}>
                             {buscando && vigentes.length === 0 && <div className="ofm-empty">Buscando…</div>}
                             {vigentes.map((p, idx) => (
                                 <button type="button" role="option" aria-selected={idx === activo} key={p.id}
@@ -572,7 +610,8 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
                                     )}
                                 </div>
                             )}
-                        </div>
+                        </div>,
+                        document.body,
                     )}
                 </div>
             )}

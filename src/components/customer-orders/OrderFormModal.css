@@ -112,18 +112,18 @@
   padding-left: 32px;
 }
 
+/* En un portal sobre el overlay (z-index 1100): ningún overflow del modal lo
+   recorta. top/left/width/max-height los pone ItemsEditor. */
 .ofm-dropdown {
-  position: absolute;
-  z-index: 20;
-  left: 0;
-  right: 0;
-  top: calc(100% + 4px);
+  position: fixed;
+  z-index: 1200;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-  max-height: 300px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  max-height: 320px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ofm-option {
@@ -181,6 +181,7 @@
 .ofm-items {
   max-height: 210px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   margin-top: var(--space-2);
 }
 
@@ -266,6 +267,48 @@
 
 @media (max-width: 900px) {
   .ofm-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+/* Desktop: más alto y más compacto, para que entre sin scroll. Si hay muchos
+   productos, scrollea solo la lista de productos. */
+@media (min-width: 901px) {
+  .modal-content.ofm {
+    max-height: calc(100vh - 32px);
+  }
+
+  .ofm .modal-header {
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-3);
+  }
+
+  .ofm .modal-body {
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-3);
+  }
+
+  .ofm .modal-footer {
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  .ofm .input-field {
+    min-height: 36px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .ofm .form-group {
+    margin-bottom: var(--space-2);
+  }
+
+  .ofm-section {
+    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-2);
+  }
+
+  .ofm-items {
+    max-height: clamp(120px, calc(100vh - 520px), 320px);
+  }
 }
 
 @media (max-width: 520px) {

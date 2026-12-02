@@ -1018,6 +1018,7 @@ button, input, select, textarea {
   justify-content: center;
   z-index: 1100;
   padding: var(--space-4);
+  overscroll-behavior: contain;
   animation: modal-fade-in 0.15s ease-out;
 }
 
@@ -1077,8 +1078,19 @@ button, input, select, textarea {
 .modal-body {
   padding: var(--space-5) var(--space-6) var(--space-6);
   overflow-y: auto;
+  overscroll-behavior: contain; /* al llegar al final no pasa el scroll a la página */
   flex: 1;
   min-height: 0;
+}
+
+/* Con un modal abierto la página de atrás no scrollea. scrollbar-gutter evita
+   que el contenido salte de lado cuando desaparece la barra. */
+html {
+  scrollbar-gutter: stable;
+}
+
+body:has(.modal-overlay) {
+  overflow: hidden;
 }
 
 .modal-footer {

@@ -28,3 +28,18 @@ export function motivoProductosBloqueados(o) {
     if (o.status === 'Esperando pago') return 'El cliente está pagando con Openpay: no se pueden cambiar los productos ni el medio de pago.';
     return null;
 }
+
+/**
+ * Alimento fraccionado (se vende por kg): la cantidad admite decimales.
+ * Misma regla que Services/Fraccionados.cs en el backend: FRAC…, POR KG,
+ * X KG (sin número), AL PESO o GRANEL. "15KG" es una bolsa cerrada, no cuenta.
+ */
+const PATRON_FRACCIONADO = /FRAC|\bPOR\s*KG\b|\bX\s*KG\b|\bAL\s+PESO\b|\bGRANEL\b/i;
+export const KG_MINIMO = 0.05;
+export const esFraccionado = (nombre) => !!nombre && PATRON_FRACCIONADO.test(nombre);
+
+/** "2", "0,75", "1,25 kg". */
+export const formatCantidad = (cantidad, nombre) => {
+    const n = (Number(cantidad) || 0).toLocaleString('es-AR', { maximumFractionDigits: 3 });
+    return esFraccionado(nombre) ? `${n} kg` : n;
+};

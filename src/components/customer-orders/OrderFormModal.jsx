@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import { Package, Store, Search, Trash2, Lock } from 'lucide-react';
+import { Package, Store, Search, Trash2, Lock, ShoppingCart, MessageSquarePlus } from 'lucide-react';
 import { formatMoney, motivoProductosBloqueados, MEDIOS_PANEL } from './orderUtils';
+import './OrderFormModal.css';
 
 const API = import.meta.env.VITE_API_URL;
+const CANALES = ['Tienda', 'WhatsApp', 'Teléfono', 'Instagram'];
 
 const VACIO = {
     customerName: '',
     phone: '',
     email: '',
     dniOrCuit: '',
-    shippingCost: '',
     description: '',
     isPaid: false,
     employeeInChargeId: '',
@@ -27,6 +28,9 @@ const VACIO = {
     addressZipCode: '',
     notes: '',
     items: [],
+    // Sugerencia / rebote
+    productText: '',
+    quantity: '',
 };
 
 function desdePedido(o) {
@@ -36,7 +40,6 @@ function desdePedido(o) {
         phone: o.phone || '',
         email: o.email || '',
         dniOrCuit: o.dniOrCuit || '',
-        shippingCost: o.shippingCost ? String(o.shippingCost) : '',
         description: o.description || '',
         isPaid: o.isPaid,
         employeeInChargeId: o.employeeInChargeId ? String(o.employeeInChargeId) : '',
@@ -56,38 +59,62 @@ function desdePedido(o) {
     };
 }
 
-const labelStyle = { display: 'block', fontWeight: 500, marginBottom: '0.25rem' };
-const seccionStyle = { border: '1px solid #e5e7eb', borderRadius: '0.5rem', padding: '1rem', marginBottom: '1rem' };
-const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem 1rem' };
+function desdeSugerencia(s, defaultBranch) {
+    return {
+        ...VACIO,
+        customerName: s.customerName || '',
+        phone: s.phone || '',
+        branch: s.branch || defaultBranch || '',
+        notes: s.notes || '',
+        productText: s.productText || '',
+        quantity: s.quantity ? String(s.quantity) : '',
+    };
+}
+
+const mensajeDe = (err, porDefecto) => (typeof err.response?.data === 'string' && err.response.data) || porDefecto;
 
 /**
- * Alta y edición de pedidos. order = null → alta (pedido del panel).
- * El monto de los productos lo calcula el servidor con los productos del
- * catálogo (vista previa con /quote); nunca se carga a mano.
- * Pedido web: productos y medio de pago solo si no está pagado ni esperando pago.
- * Pedido del panel: el costo de envío lo carga el operador.
+ * Alta y edición de Pedidos Clientes, y alta/edición de sugerencias (rebotes).
+ *
+ * - order: pedido a editar (null = alta).
+ * - suggestion: sugerencia a editar (abre directo en modo sugerencia).
+ * - fromSuggestion: "Pasar a pedido": precarga el cliente y busca el producto pedido.
+ *
+ * Los productos solo se eligen del catálogo y el monto lo calcula el servidor
+ * (/quote): productos, medio de pago y envío de la configuración de la tienda.
+ * Un pedido web solo admite cambiar productos y medio de pago si no está pagado
+ * ni esperando pago.
  */
-export default function OrderFormModal({ order, employees, branches, defaultBranch, onClose, onSaved }) {
+export default function OrderFormModal({
+    order, suggestion, fromSuggestion, initialMode, employees, branches, defaultBranch, onClose, onSaved, onSuggestionSaved,
+}) {
     const editando = !!order;
     const esWeb = order?.salesChannel === 'Web';
     const bloqueo = esWeb ? motivoProductosBloqueados(order) : null;
     // Pedido del panel anterior al catálogo: conserva su monto hasta que se le cargan productos.
     const sinDetalle = editando && !esWeb && !(order.items?.length > 0);
+    const puedeElegirModo = !editando && !suggestion && !fromSuggestion;
 
-    const [form, setForm] = useState(() => (order ? desdePedido(order) : { ...VACIO, branch: defaultBranch || '' }));
+    const [modo, setModo] = useState(suggestion || initialMode === 'sugerencia' ? 'sugerencia' : 'pedido');
+    const [form, setForm] = useState(() => (
+        order ? desdePedido(order)
+            : suggestion ? desdeSugerencia(suggestion, defaultBranch)
+                : fromSuggestion ? desdeSugerencia(fromSuggestion, defaultBranch)
+                    : { ...VACIO, branch: defaultBranch || '' }
+    ));
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
     const [quote, setQuote] = useState(null); // { amount, shippingCost } | { error }
 
     const set = (campo, valor) => setForm(f => ({ ...f, [campo]: valor }));
     const envio = form.deliveryMethod === 'envio';
+    const esSugerencia = modo === 'sugerencia';
 
     const payload = useMemo(() => ({
         customerName: form.customerName,
         phone: form.phone,
         email: form.email || null,
         dniOrCuit: form.dniOrCuit || null,
-        shippingCost: envio ? (parseFloat(form.shippingCost) || 0) : 0,
         description: form.description,
         salesChannel: form.salesChannel,
         isPaid: form.isPaid,
@@ -107,31 +134,60 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
         items: bloqueo || (sinDetalle && form.items.length === 0)
             ? null
             : form.items.map(i => ({ productId: i.productId, quantity: i.quantity })),
-    }), [form, envio, bloqueo, sinDetalle]);
+        fromSuggestionId: fromSuggestion?.id ?? null,
+    }), [form, bloqueo, sinDetalle, fromSuggestion]);
 
-    // Vista previa del total: depende de productos, medio de pago y entrega (y del envío cargado, en el panel).
+    // Vista previa del total: productos, medio de pago y entrega. Sin productos no hay nada que calcular.
     const faltanProductos = !editando && form.items.length === 0;
-    const claveCotizacion = JSON.stringify([payload.items, payload.paymentMode, payload.deliveryMethod, payload.shippingCost]);
+    const claveCotizacion = JSON.stringify([payload.items, payload.paymentMode, payload.deliveryMethod]);
     useEffect(() => {
-        if (faltanProductos) return;
+        if (esSugerencia || faltanProductos) return;
         const t = setTimeout(async () => {
             try {
                 const url = editando ? `${API}/api/customerorders/${order.id}/quote` : `${API}/api/customerorders/quote`;
                 const { data } = await axios.post(url, payload);
-                setQuote({ amount: data.amount, shippingCost: data.shippingCost });
+                setQuote({
+                    amount: data.amount,
+                    shippingCost: data.shippingCost,
+                    precios: Object.fromEntries((data.items || []).map(i => [i.productId, i.unitPrice])),
+                });
             } catch (err) {
-                setQuote({ error: typeof err.response?.data === 'string' ? err.response.data : null });
+                setQuote({ error: mensajeDe(err, null) });
             }
         }, 400);
         return () => clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [claveCotizacion]);
+    }, [claveCotizacion, esSugerencia, faltanProductos]);
+
+    const pasarASugerencia = (texto) => {
+        setForm(f => ({ ...f, productText: texto || f.productText }));
+        setModo('sugerencia');
+        setError('');
+    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
         setSaving(true);
         try {
+            if (esSugerencia) {
+                const body = {
+                    customerName: form.customerName,
+                    phone: form.phone || null,
+                    productText: form.productText,
+                    quantity: form.quantity ? parseInt(form.quantity) : null,
+                    notes: form.notes || null,
+                    branch: form.branch,
+                };
+                if (suggestion) {
+                    await axios.put(`${API}/api/productsuggestions/${suggestion.id}`, body);
+                    onSuggestionSaved?.({ ...suggestion, ...body }, true);
+                } else {
+                    const { data } = await axios.post(`${API}/api/productsuggestions`, body);
+                    onSuggestionSaved?.(data, false);
+                }
+                return;
+            }
             let guardado;
             if (editando) {
                 await axios.put(`${API}/api/customerorders/${order.id}`, payload);
@@ -139,199 +195,243 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
             } else {
                 guardado = (await axios.post(`${API}/api/customerorders`, payload)).data;
             }
-            onSaved(guardado, editando);
+            onSaved(guardado, editando, fromSuggestion);
         } catch (err) {
-            setError(typeof err.response?.data === 'string' ? err.response.data : 'No se pudo guardar el pedido. Verifique los datos.');
+            setError(mensajeDe(err, esSugerencia ? 'No se pudo guardar la sugerencia.' : 'No se pudo guardar el pedido. Verifique los datos.'));
         } finally {
             setSaving(false);
         }
     };
 
+    const titulo = suggestion ? 'Editar sugerencia'
+        : editando ? `Editar Pedido #${order.id}`
+            : fromSuggestion ? 'Pasar sugerencia a pedido'
+                : esSugerencia ? 'Nueva sugerencia / rebote'
+                    : 'Nuevo Pedido de Cliente';
+
+    const deshabilitado = saving || (!esSugerencia && (faltanProductos || quote?.error !== undefined));
+
     return (
         <div className="modal-overlay">
-            <div className="modal-content" style={{ maxWidth: '680px' }}>
+            <div className="modal-content ofm">
                 <div className="modal-header">
-                    <h2>{editando ? `Editar Pedido #${order.id}` : 'Nuevo Pedido de Cliente'}</h2>
-                    <button onClick={onClose} className="close-btn">×</button>
+                    <h2>{titulo}</h2>
+                    <button onClick={onClose} className="close-btn" aria-label="Cerrar">×</button>
                 </div>
-                <form onSubmit={handleSubmit} className="modal-form">
-                    <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+                <form onSubmit={handleSubmit} className="modal-form single-column-form">
+                    <div className="modal-body">
+                        {puedeElegirModo && (
+                            <div style={{ marginBottom: 'var(--space-3)' }}>
+                                <div className="ofm-switch" role="tablist">
+                                    <button type="button" role="tab" aria-selected={!esSugerencia} className={!esSugerencia ? 'is-active' : ''} onClick={() => setModo('pedido')}>
+                                        <ShoppingCart size={14} /> Pedido
+                                    </button>
+                                    <button type="button" role="tab" aria-selected={esSugerencia} className={esSugerencia ? 'is-active' : ''} onClick={() => setModo('sugerencia')}>
+                                        <MessageSquarePlus size={14} /> Sugerencia (producto que no tenemos)
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                         {esWeb && (
-                            <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', borderRadius: '0.5rem', padding: '0.75rem 1rem', marginBottom: '1rem', fontSize: '0.875rem' }}>
+                            <p className="ofm-note ofm-note--info">
                                 Pedido de la tienda web: el monto se calcula automáticamente con los precios actuales, el cupón y el medio de pago.
-                            </div>
+                            </p>
+                        )}
+                        {fromSuggestion && (
+                            <p className="ofm-note ofm-note--info">
+                                El cliente pidió: <strong>{fromSuggestion.productText}</strong>{fromSuggestion.quantity ? ` (x${fromSuggestion.quantity})` : ''}. Elegí el producto del catálogo; al crear el pedido la sugerencia queda como Conseguido.
+                            </p>
                         )}
 
-                        {/* Cliente */}
-                        <div style={grid2}>
-                            <div className="form-group">
-                                <label style={labelStyle}>Nombre Cliente *</label>
-                                <input type="text" className="input-field" required value={form.customerName} onChange={e => set('customerName', e.target.value)} />
+                        {esSugerencia ? (
+                            <div className="ofm-grid">
+                                <div>
+                                    <Cliente form={form} set={set} conExtras={false} telefonoObligatorio={false} />
+                                    <div className="ofm-section">
+                                        <p className="ofm-section-title">Qué pidió el cliente</p>
+                                        <div className="ofm-cols-3">
+                                            <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                                                <label>Producto pedido *</label>
+                                                <input type="text" className="input-field" required maxLength={200} placeholder="Ej.: Bolsa marca X 20 kg"
+                                                    value={form.productText} onChange={e => set('productText', e.target.value)} />
+                                            </div>
+                                            <div className="form-group">
+                                                <label>Cantidad</label>
+                                                <input type="number" min="1" max="999" className="input-field"
+                                                    value={form.quantity} onChange={e => set('quantity', e.target.value)} />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="form-group">
+                                        <label>Sucursal</label>
+                                        <select className="input-field" value={form.branch} onChange={e => set('branch', e.target.value)}>
+                                            <option value="">Sin asignar</option>
+                                            {branches.map(b => <option key={b} value={b}>{b}</option>)}
+                                        </select>
+                                    </div>
+                                    <div className="form-group">
+                                        <label>Notas</label>
+                                        <textarea className="input-field" rows="3" maxLength={500} placeholder="Marca, tamaño, cuándo lo necesita…"
+                                            value={form.notes} onChange={e => set('notes', e.target.value)} />
+                                    </div>
+                                </div>
                             </div>
-                            <div className="form-group">
-                                <label style={labelStyle}>Teléfono *</label>
-                                <input type="text" className="input-field" required value={form.phone} onChange={e => set('phone', e.target.value)} />
-                            </div>
-                            {esWeb && (
-                                <>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Email</label>
-                                        <input type="email" className="input-field" value={form.email} onChange={e => set('email', e.target.value)} />
-                                    </div>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>DNI / CUIT</label>
-                                        <input type="text" className="input-field" value={form.dniOrCuit} onChange={e => set('dniOrCuit', e.target.value)} />
-                                    </div>
-                                </>
-                            )}
-                        </div>
-
-                        {/* Productos */}
-                        <ItemsEditor
-                            items={form.items}
-                            bloqueo={bloqueo}
-                            aviso={sinDetalle && form.items.length === 0
-                                ? `Pedido cargado antes del catálogo ("${order.product}"): conserva su monto. Si agregás productos, el monto se recalcula con ellos.`
-                                : null}
-                            onChange={items => set('items', items)}
-                        />
-                        {!esWeb && (
-                            <div className="form-group">
-                                <label style={labelStyle}>Descripción</label>
-                                <textarea className="input-field" rows="3" value={form.description} onChange={e => set('description', e.target.value)} />
-                            </div>
-                        )}
-
-                        {/* Entrega */}
-                        <div style={seccionStyle}>
-                            <label style={{ ...labelStyle, marginBottom: '0.5rem' }}>Entrega</label>
-                            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
-                                <button type="button" className={`btn ${!envio ? 'btn-primary' : 'btn-secondary'}`} onClick={() => set('deliveryMethod', 'retiro')}>
-                                    <Store size={14} style={{ marginRight: '0.4rem' }} /> Retiro en sucursal
-                                </button>
-                                <button type="button" className={`btn ${envio ? 'btn-primary' : 'btn-secondary'}`} onClick={() => set('deliveryMethod', 'envio')}>
-                                    <Package size={14} style={{ marginRight: '0.4rem' }} /> Envío a domicilio
-                                </button>
-                            </div>
-                            {envio && (
-                                <div style={grid2}>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Calle *</label>
-                                        <input type="text" className="input-field" required value={form.addressStreet} onChange={e => set('addressStreet', e.target.value)} />
-                                    </div>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Número *</label>
-                                        <input type="text" className="input-field" required value={form.addressNumber} onChange={e => set('addressNumber', e.target.value)} />
-                                    </div>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Piso</label>
-                                        <input type="text" className="input-field" value={form.addressFloor} onChange={e => set('addressFloor', e.target.value)} />
-                                    </div>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Depto</label>
-                                        <input type="text" className="input-field" value={form.addressApartment} onChange={e => set('addressApartment', e.target.value)} />
-                                    </div>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Localidad *</label>
-                                        <input type="text" className="input-field" required value={form.addressCity} onChange={e => set('addressCity', e.target.value)} />
-                                    </div>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Barrio</label>
-                                        <input type="text" className="input-field" value={form.addressNeighborhood} onChange={e => set('addressNeighborhood', e.target.value)} />
-                                    </div>
-                                    <div className="form-group">
-                                        <label style={labelStyle}>Código postal *</label>
-                                        <input type="text" className="input-field" required value={form.addressZipCode} onChange={e => set('addressZipCode', e.target.value)} />
-                                    </div>
+                        ) : (
+                            <div className="ofm-grid">
+                                {/* Izquierda: cliente y productos */}
+                                <div>
+                                    <Cliente form={form} set={set} conExtras={esWeb} telefonoObligatorio />
+                                    <ItemsEditor
+                                        items={form.items}
+                                        bloqueo={bloqueo}
+                                        busquedaInicial={fromSuggestion?.productText || ''}
+                                        precios={quote?.precios}
+                                        aviso={sinDetalle && form.items.length === 0
+                                            ? `Pedido cargado antes del catálogo ("${order.product}"): conserva su monto. Si agregás productos, el monto se recalcula con ellos.`
+                                            : null}
+                                        onSinResultados={puedeElegirModo ? pasarASugerencia : null}
+                                        onChange={items => set('items', items)}
+                                    />
                                     {!esWeb && (
                                         <div className="form-group">
-                                            <label style={labelStyle}>Costo de envío ($)</label>
-                                            <input type="number" step="0.01" min="0" className="input-field" placeholder="0.00"
-                                                value={form.shippingCost} onChange={e => set('shippingCost', e.target.value)} />
+                                            <label>Descripción</label>
+                                            <textarea className="input-field" rows="2" value={form.description} onChange={e => set('description', e.target.value)} />
                                         </div>
                                     )}
                                 </div>
-                            )}
-                        </div>
 
-                        {/* Resto */}
-                        <div style={grid2}>
-                            <div className="form-group">
-                                <label style={labelStyle}>Sucursal {envio ? '' : '*'}</label>
-                                <select className="input-field" required={!envio} value={form.branch} onChange={e => set('branch', e.target.value)}>
-                                    <option value="">{envio ? 'Sin asignar' : 'Seleccione sucursal'}</option>
-                                    {branches.map(b => <option key={b} value={b}>{b}</option>)}
-                                </select>
-                            </div>
-                            <div className="form-group">
-                                <label style={labelStyle}>Encargado</label>
-                                <select className="input-field" value={form.employeeInChargeId} onChange={e => set('employeeInChargeId', e.target.value)}>
-                                    <option value="">Sin asignar</option>
-                                    {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
-                                </select>
-                            </div>
-                            <div className="form-group">
-                                <label style={labelStyle}>Modo de Pago {esWeb && bloqueo && <Lock size={12} />}</label>
-                                <select className="input-field" value={form.paymentMode} disabled={esWeb && !!bloqueo}
-                                    onChange={e => set('paymentMode', e.target.value)}>
-                                    {!MEDIOS_PANEL.includes(form.paymentMode) && <option value={form.paymentMode}>{form.paymentMode}</option>}
-                                    {MEDIOS_PANEL.map(m => <option key={m} value={m}>{m}</option>)}
-                                </select>
-                            </div>
-                            {!esWeb && (
-                                <div className="form-group">
-                                    <label style={labelStyle}>Canal de Venta</label>
-                                    <select className="input-field" value={form.salesChannel} onChange={e => set('salesChannel', e.target.value)}>
-                                        {!['Tienda', 'WhatsApp', 'Teléfono', 'Instagram'].includes(form.salesChannel) && (
-                                            <option value={form.salesChannel}>{form.salesChannel}</option>
+                                {/* Derecha: entrega, pago y datos del pedido */}
+                                <div>
+                                    <div className="ofm-section">
+                                        <p className="ofm-section-title">
+                                            Entrega
+                                            <span className="ofm-switch">
+                                                <button type="button" className={!envio ? 'is-active' : ''} onClick={() => set('deliveryMethod', 'retiro')}>
+                                                    <Store size={14} /> Retiro
+                                                </button>
+                                                <button type="button" className={envio ? 'is-active' : ''} onClick={() => set('deliveryMethod', 'envio')}>
+                                                    <Package size={14} /> Envío
+                                                </button>
+                                            </span>
+                                        </p>
+                                        {envio && (
+                                            <div className="ofm-cols-3">
+                                                <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                                                    <label>Calle *</label>
+                                                    <input type="text" className="input-field" required value={form.addressStreet} onChange={e => set('addressStreet', e.target.value)} />
+                                                </div>
+                                                <div className="form-group">
+                                                    <label>Número *</label>
+                                                    <input type="text" className="input-field" required value={form.addressNumber} onChange={e => set('addressNumber', e.target.value)} />
+                                                </div>
+                                                <div className="form-group">
+                                                    <label>Piso</label>
+                                                    <input type="text" className="input-field" value={form.addressFloor} onChange={e => set('addressFloor', e.target.value)} />
+                                                </div>
+                                                <div className="form-group">
+                                                    <label>Depto</label>
+                                                    <input type="text" className="input-field" value={form.addressApartment} onChange={e => set('addressApartment', e.target.value)} />
+                                                </div>
+                                                <div className="form-group">
+                                                    <label>CP *</label>
+                                                    <input type="text" className="input-field" required value={form.addressZipCode} onChange={e => set('addressZipCode', e.target.value)} />
+                                                </div>
+                                                <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                                                    <label>Localidad *</label>
+                                                    <input type="text" className="input-field" required value={form.addressCity} onChange={e => set('addressCity', e.target.value)} />
+                                                </div>
+                                                <div className="form-group">
+                                                    <label>Barrio</label>
+                                                    <input type="text" className="input-field" value={form.addressNeighborhood} onChange={e => set('addressNeighborhood', e.target.value)} />
+                                                </div>
+                                            </div>
                                         )}
-                                        <option value="Tienda">Tienda</option>
-                                        <option value="WhatsApp">WhatsApp</option>
-                                        <option value="Teléfono">Teléfono</option>
-                                        <option value="Instagram">Instagram</option>
-                                    </select>
-                                </div>
-                            )}
-                            {!editando && (
-                                <div className="form-group" style={{ display: 'flex', alignItems: 'flex-end' }}>
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                        <input type="checkbox" checked={form.isPaid} onChange={e => set('isPaid', e.target.checked)} />
-                                        Pagado
-                                    </label>
-                                </div>
-                            )}
-                        </div>
+                                        <p className="ofm-muted">
+                                            {envio ? 'El costo de envío se calcula con la configuración de la tienda.' : 'El cliente retira en la sucursal.'}
+                                        </p>
+                                    </div>
 
-                        {esWeb && (
-                            <div className="form-group">
-                                <label style={labelStyle}>Notas del pedido</label>
-                                <textarea className="input-field" rows="2" maxLength={500} value={form.notes} onChange={e => set('notes', e.target.value)} />
+                                    <div className="ofm-cols-2">
+                                        <div className="form-group">
+                                            <label>Sucursal {envio ? '' : '*'}</label>
+                                            <select className="input-field" required={!envio} value={form.branch} onChange={e => set('branch', e.target.value)}>
+                                                <option value="">{envio ? 'Sin asignar' : 'Seleccione sucursal'}</option>
+                                                {branches.map(b => <option key={b} value={b}>{b}</option>)}
+                                            </select>
+                                        </div>
+                                        <div className="form-group">
+                                            <label>Encargado</label>
+                                            <select className="input-field" value={form.employeeInChargeId} onChange={e => set('employeeInChargeId', e.target.value)}>
+                                                <option value="">Sin asignar</option>
+                                                {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
+                                            </select>
+                                        </div>
+                                        <div className="form-group">
+                                            <label>Modo de pago {bloqueo && <Lock size={12} />}</label>
+                                            <select className="input-field" value={form.paymentMode} disabled={!!bloqueo}
+                                                onChange={e => set('paymentMode', e.target.value)}>
+                                                {!MEDIOS_PANEL.includes(form.paymentMode) && <option value={form.paymentMode}>{form.paymentMode}</option>}
+                                                {MEDIOS_PANEL.map(m => <option key={m} value={m}>{m}</option>)}
+                                            </select>
+                                        </div>
+                                        {!esWeb && (
+                                            <div className="form-group">
+                                                <label>Canal de venta</label>
+                                                <select className="input-field" value={form.salesChannel} onChange={e => set('salesChannel', e.target.value)}>
+                                                    {!CANALES.includes(form.salesChannel) && <option value={form.salesChannel}>{form.salesChannel}</option>}
+                                                    {CANALES.map(c => <option key={c} value={c}>{c}</option>)}
+                                                </select>
+                                            </div>
+                                        )}
+                                    </div>
+                                    {!editando && (
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '14px', marginBottom: 'var(--space-3)' }}>
+                                            <input type="checkbox" checked={form.isPaid} onChange={e => set('isPaid', e.target.checked)} />
+                                            Ya está pagado
+                                        </label>
+                                    )}
+                                    {esWeb && (
+                                        <div className="form-group">
+                                            <label>Notas del pedido</label>
+                                            <textarea className="input-field" rows="2" maxLength={500} value={form.notes} onChange={e => set('notes', e.target.value)} />
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                         )}
 
-                        {/* Total */}
-                        <div style={{ background: '#f9fafb', borderRadius: '0.5rem', padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                            {faltanProductos ? (
-                                <span style={{ color: '#4b5563', fontSize: '0.875rem' }}>Agregá productos para calcular el total.</span>
-                            ) : quote?.error !== undefined ? (
-                                <span style={{ color: '#b91c1c', fontSize: '0.875rem' }}>{quote.error || 'No se pudo calcular el total.'}</span>
-                            ) : (
-                                <>
-                                    <span style={{ color: '#4b5563', fontSize: '0.875rem' }}>
-                                        Total, se calcula automáticamente{quote?.shippingCost > 0 ? ` (incluye envío ${formatMoney(quote.shippingCost)})` : ''}
-                                    </span>
-                                    <strong style={{ fontSize: '1.1rem' }}>{quote ? formatMoney(quote.amount) : '…'}</strong>
-                                </>
-                            )}
-                        </div>
-
-                        {error && <p style={{ color: '#b91c1c', marginTop: '0.75rem', marginBottom: 0 }}>{error}</p>}
+                        {error && <p className="ofm-error">{error}</p>}
                     </div>
+
                     <div className="modal-footer">
-                        <button type="button" onClick={onClose} className="btn btn-secondary">Cancelar</button>
-                        <button type="submit" className="btn btn-primary" disabled={saving || faltanProductos || quote?.error !== undefined}>
-                            {saving ? 'Guardando…' : editando ? 'Guardar cambios' : 'Crear Pedido'}
-                        </button>
+                        {!esSugerencia && (
+                            <div className="ofm-total">
+                                {quote?.error !== undefined && !faltanProductos ? (
+                                    <span className="ofm-total-error">{quote.error || 'No se pudo calcular el total.'}</span>
+                                ) : (
+                                    <>
+                                        <span className="ofm-total-label">
+                                            {faltanProductos
+                                                ? 'Total · elegí productos para calcularlo'
+                                                : `Total, se calcula solo${quote?.shippingCost > 0 ? ` · incluye envío ${formatMoney(quote.shippingCost)}` : ''}`}
+                                        </span>
+                                        <span className="ofm-total-value">
+                                            {faltanProductos ? formatMoney(0) : quote ? formatMoney(quote.amount) : '…'}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                        )}
+                        <div className="ofm-actions">
+                            <button type="button" onClick={onClose} className="btn btn-secondary">Cancelar</button>
+                            <button type="submit" className="btn btn-primary" disabled={deshabilitado}>
+                                {saving ? 'Guardando…'
+                                    : esSugerencia ? (suggestion ? 'Guardar cambios' : 'Guardar sugerencia')
+                                        : editando ? 'Guardar cambios' : 'Crear pedido'}
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -339,88 +439,164 @@ export default function OrderFormModal({ order, employees, branches, defaultBran
     );
 }
 
-/** Productos del pedido: buscar en el catálogo, cambiar cantidades, quitar. */
-function ItemsEditor({ items, bloqueo, aviso, onChange }) {
-    const [busqueda, setBusqueda] = useState('');
-    const [resultados, setResultados] = useState([]);
+function Cliente({ form, set, conExtras, telefonoObligatorio }) {
+    return (
+        <div className="ofm-cols-2">
+            <div className="form-group">
+                <label>Nombre del cliente *</label>
+                <input type="text" className="input-field" required maxLength={150} value={form.customerName} onChange={e => set('customerName', e.target.value)} />
+            </div>
+            <div className="form-group">
+                <label>Teléfono {telefonoObligatorio ? '*' : ''}</label>
+                <input type="text" className="input-field" required={telefonoObligatorio} maxLength={30} value={form.phone} onChange={e => set('phone', e.target.value)} />
+            </div>
+            {conExtras && (
+                <>
+                    <div className="form-group">
+                        <label>Email</label>
+                        <input type="email" className="input-field" value={form.email} onChange={e => set('email', e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                        <label>DNI / CUIT</label>
+                        <input type="text" className="input-field" value={form.dniOrCuit} onChange={e => set('dniOrCuit', e.target.value)} />
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}
+
+/**
+ * Productos del pedido. El texto solo busca: un producto entra al pedido
+ * únicamente eligiéndolo del desplegable (no se puede cargar texto libre).
+ */
+function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinResultados, onChange }) {
+    const [busqueda, setBusqueda] = useState(busquedaInicial);
+    const [resultados, setResultados] = useState({ texto: '', lista: [] });
+    const [abierto, setAbierto] = useState(!!busquedaInicial);
+    const [activo, setActivo] = useState(0);
     const ultimo = useRef(0);
+    const contenedor = useRef(null);
 
-    const buscar = (texto) => {
-        setBusqueda(texto);
-        if (texto.trim().length < 2) setResultados([]);
-    };
-
+    const texto = busqueda.trim();
     useEffect(() => {
-        if (bloqueo || busqueda.trim().length < 2) return;
+        if (bloqueo || texto.length < 2) return;
         const id = ++ultimo.current;
         const t = setTimeout(async () => {
             try {
-                const { data } = await axios.get(`${API}/api/products`, { params: { search: busqueda.trim(), pageSize: 8 } });
-                if (id === ultimo.current) setResultados((data.items || []).filter(p => p.isActive !== false));
+                const { data } = await axios.get(`${API}/api/products`, { params: { search: texto, pageSize: 10 } });
+                if (id === ultimo.current) setResultados({ texto, lista: (data.items || []).filter(p => p.isActive !== false) });
             } catch {
-                if (id === ultimo.current) setResultados([]);
+                if (id === ultimo.current) setResultados({ texto, lista: [] });
             }
-        }, 300);
+        }, 250);
         return () => clearTimeout(t);
-    }, [busqueda, bloqueo]);
+    }, [texto, bloqueo]);
+
+    // Cerrar el desplegable al hacer clic afuera.
+    useEffect(() => {
+        const cerrar = (e) => { if (contenedor.current && !contenedor.current.contains(e.target)) setAbierto(false); };
+        document.addEventListener('mousedown', cerrar);
+        return () => document.removeEventListener('mousedown', cerrar);
+    }, []);
+
+    const vigentes = texto.length >= 2 && resultados.texto === texto ? resultados.lista : [];
+    const buscando = texto.length >= 2 && resultados.texto !== texto;
+    const sinResultados = texto.length >= 2 && !buscando && vigentes.length === 0;
 
     const agregar = (p) => {
         const existe = items.find(i => i.productId === p.id);
         onChange(existe
-            ? items.map(i => i.productId === p.id ? { ...i, quantity: i.quantity + 1 } : i)
+            ? items.map(i => i.productId === p.id ? { ...i, quantity: Math.min(99, i.quantity + 1) } : i)
             : [...items, { productId: p.id, name: p.name, sku: p.sku, quantity: 1, unitPrice: p.price }]);
         setBusqueda('');
-        setResultados([]);
+        setAbierto(false);
+        setActivo(0);
+    };
+
+    const onKeyDown = (e) => {
+        if (e.key === 'Escape') { setAbierto(false); return; }
+        if (!vigentes.length) { if (e.key === 'Enter') e.preventDefault(); return; }
+        if (e.key === 'ArrowDown') { e.preventDefault(); setAbierto(true); setActivo(a => Math.min(a + 1, vigentes.length - 1)); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); setActivo(a => Math.max(a - 1, 0)); }
+        else if (e.key === 'Enter') { e.preventDefault(); agregar(vigentes[Math.min(activo, vigentes.length - 1)]); }
     };
 
     const cantidad = (productId, q) => onChange(items.map(i => i.productId === productId ? { ...i, quantity: Math.max(1, Math.min(99, q || 1)) } : i));
     const quitar = (productId) => onChange(items.filter(i => i.productId !== productId));
+    // Precio que cobra el servidor (con descuentos de sección); si todavía no cotizó, el de lista.
+    const precioDe = (i) => precios?.[i.productId] ?? i.unitPrice;
 
     return (
-        <div style={seccionStyle}>
-            <label style={{ ...labelStyle, marginBottom: '0.5rem' }}>Productos *</label>
-            {aviso && (
-                <p style={{ color: '#1e40af', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '0.375rem', padding: '0.5rem 0.75rem', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>
-                    {aviso}
-                </p>
-            )}
-            {bloqueo && (
-                <p style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '0.375rem', padding: '0.5rem 0.75rem', fontSize: '0.8rem', margin: '0 0 0.75rem' }}>
-                    <Lock size={14} /> {bloqueo}
-                </p>
-            )}
-            {items.length === 0 && <p style={{ color: '#6b7280', fontSize: '0.875rem', margin: '0 0 0.5rem' }}>Sin productos.</p>}
-            {items.map(i => (
-                <div key={i.productId} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0', borderBottom: '1px solid #f3f4f6' }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>{i.sku}</div>
-                    </div>
-                    <input type="number" min="1" max="99" className="input-field" style={{ width: '70px' }} disabled={!!bloqueo}
-                        value={i.quantity} onChange={e => cantidad(i.productId, parseInt(e.target.value))} />
-                    {!bloqueo && (
-                        <button type="button" className="icon-btn" title="Quitar" style={{ color: '#ef4444' }} onClick={() => quitar(i.productId)}>
-                            <Trash2 size={16} />
-                        </button>
-                    )}
-                </div>
-            ))}
+        <div className="ofm-section">
+            <p className="ofm-section-title">Productos *</p>
+            {aviso && <p className="ofm-note ofm-note--info">{aviso}</p>}
+            {bloqueo && <p className="ofm-note ofm-note--warning"><Lock size={14} /> {bloqueo}</p>}
+
             {!bloqueo && (
-                <div style={{ position: 'relative', marginTop: '0.75rem' }}>
-                    <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af' }} />
-                    <input type="text" className="input-field" style={{ paddingLeft: '2rem' }} placeholder="Agregar producto (nombre o SKU)…"
-                        value={busqueda} onChange={e => buscar(e.target.value)} />
-                    {resultados.length > 0 && (
-                        <div style={{ position: 'absolute', zIndex: 10, left: 0, right: 0, background: 'white', border: '1px solid #e5e7eb', borderRadius: '0.375rem', boxShadow: '0 4px 12px rgba(0,0,0,.08)', maxHeight: '220px', overflowY: 'auto' }}>
-                            {resultados.map(p => (
-                                <button type="button" key={p.id} onClick={() => agregar(p)}
-                                    style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: '0.5rem', padding: '0.5rem 0.75rem', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', borderBottom: '1px solid #f3f4f6' }}>
-                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name} <small style={{ color: '#6b7280' }}>{p.sku}</small></span>
-                                    <span style={{ color: p.stock > 0 ? '#374151' : '#b91c1c', whiteSpace: 'nowrap' }}>{formatMoney(p.price)} · stock {p.stock}</span>
+                <div className="ofm-search" ref={contenedor}>
+                    <Search size={14} className="ofm-search-icon" />
+                    <input
+                        type="text"
+                        className="input-field"
+                        placeholder="Buscar producto por nombre o SKU…"
+                        role="combobox"
+                        aria-expanded={abierto}
+                        aria-autocomplete="list"
+                        value={busqueda}
+                        onChange={e => { setBusqueda(e.target.value); setAbierto(true); setActivo(0); }}
+                        onFocus={() => setAbierto(true)}
+                        onKeyDown={onKeyDown}
+                    />
+                    {abierto && texto.length >= 2 && (
+                        <div className="ofm-dropdown" role="listbox">
+                            {buscando && vigentes.length === 0 && <div className="ofm-empty">Buscando…</div>}
+                            {vigentes.map((p, idx) => (
+                                <button type="button" role="option" aria-selected={idx === activo} key={p.id}
+                                    className={`ofm-option ${idx === activo ? 'is-active' : ''}`}
+                                    onMouseEnter={() => setActivo(idx)}
+                                    onClick={() => agregar(p)}>
+                                    <span className="ofm-option-name">{p.name}</span>
+                                    <span className="ofm-option-meta">
+                                        {p.sku} · {formatMoney(p.price)} · <span className={p.stock > 0 ? '' : 'sin-stock'}>stock {p.stock}</span>
+                                    </span>
                                 </button>
                             ))}
+                            {sinResultados && (
+                                <div className="ofm-empty">
+                                    No hay productos que coincidan con “{texto}”.
+                                    {onSinResultados && (
+                                        <> ¿Es un producto que no tenemos?{' '}
+                                            <button type="button" className="ofm-link" onClick={() => onSinResultados(texto)}>Cargar como sugerencia</button>
+                                        </>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
+                </div>
+            )}
+
+            {items.length === 0 ? (
+                !aviso && <p className="ofm-muted" style={{ marginTop: 'var(--space-2)' }}>Todavía no hay productos. Buscalos y elegilos de la lista.</p>
+            ) : (
+                <div className="ofm-items">
+                    {items.map(i => (
+                        <div key={i.productId} className="ofm-item">
+                            <div style={{ minWidth: 0 }}>
+                                <div className="ofm-item-name">{i.name}</div>
+                                <div className="ofm-item-meta">{i.sku}{precioDe(i) != null ? ` · ${formatMoney(precioDe(i))} c/u` : ''}</div>
+                            </div>
+                            <input type="number" min="1" max="99" className="input-field" aria-label={`Cantidad de ${i.name}`} disabled={!!bloqueo}
+                                value={i.quantity} onChange={e => cantidad(i.productId, parseInt(e.target.value))} />
+                            <span className="ofm-item-subtotal">{precioDe(i) != null ? formatMoney(precioDe(i) * i.quantity) : ''}</span>
+                            {!bloqueo ? (
+                                <button type="button" className="icon-btn" title="Quitar" aria-label={`Quitar ${i.name}`} style={{ color: 'var(--color-text-danger)' }} onClick={() => quitar(i.productId)}>
+                                    <Trash2 size={16} />
+                                </button>
+                            ) : <span />}
+                        </div>
+                    ))}
                 </div>
             )}
         </div>

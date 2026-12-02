@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import OrderFormModal from '../components/customer-orders/OrderFormModal';
 import OrderDetailModal from '../components/customer-orders/OrderDetailModal';
 import TrashModal from '../components/customer-orders/TrashModal';
+import SuggestionsTab from '../components/customer-orders/SuggestionsTab';
 import { ESTADOS_BORRABLES, DIAS_PAPELERA, esEnvio, formatMoney } from '../components/customer-orders/orderUtils';
 
 // Estados que se pueden filtrar. "Esperando pago" y "Pago vencido" los pone la tienda web (Openpay), no se eligen a mano.
@@ -19,7 +20,11 @@ export default function CustomerOrders() {
     const [availableBranches, setAvailableBranches] = useState([]); // NEW
     const [loading, setLoading] = useState(true);
     // null: cerrado · { order: null }: alta · { order }: edición
+    // · { order: null, suggestion }: editar sugerencia · { order: null, fromSuggestion }: pasar a pedido
     const [formModal, setFormModal] = useState(null);
+    const [tab, setTab] = useState('pedidos'); // pedidos | sugerencias
+    const [suggestions, setSuggestions] = useState([]);
+    const pendientes = suggestions.filter(s => s.status === 'Pendiente').length;
     const [trashOpen, setTrashOpen] = useState(false);
     const isAdmin = user?.role === 'Admin';
     const [filterStatus, setFilterStatus] = useState('all');
@@ -40,6 +45,7 @@ export default function CustomerOrders() {
     useEffect(() => {
         fetchOrders();
         fetchEmployees();
+        fetchSuggestions();
     }, []);
 
     // Sucursales para el filtro: se derivan de los pedidos (no del endpoint
@@ -73,7 +79,47 @@ export default function CustomerOrders() {
         }
     };
 
-    const handleSaved = (saved, editado) => {
+    const fetchSuggestions = async () => {
+        try {
+            const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/api/productsuggestions`);
+            setSuggestions(data);
+        } catch (err) {
+            console.error(err);
+        }
+    };
+
+    const handleSuggestionSaved = (s, editada) => {
+        setSuggestions(prev => editada ? prev.map(x => x.id === s.id ? s : x) : [s, ...prev]);
+        setFormModal(null);
+        setTab('sugerencias');
+        showToast(editada ? 'Sugerencia actualizada' : 'Sugerencia guardada');
+    };
+
+    const handleSuggestionStatus = async (s, status) => {
+        try {
+            await axios.patch(`${import.meta.env.VITE_API_URL}/api/productsuggestions/${s.id}/status`, JSON.stringify(status), {
+                headers: { 'Content-Type': 'application/json' }
+            });
+            setSuggestions(prev => prev.map(x => x.id === s.id ? { ...x, status } : x));
+        } catch {
+            showToast('No se pudo cambiar el estado de la sugerencia.', 'error');
+        }
+    };
+
+    const handleSuggestionDelete = async (s) => {
+        try {
+            await axios.delete(`${import.meta.env.VITE_API_URL}/api/productsuggestions/${s.id}`);
+            setSuggestions(prev => prev.filter(x => x.id !== s.id));
+            showToast('Sugerencia borrada');
+        } catch {
+            showToast('No se pudo borrar la sugerencia.', 'error');
+        }
+    };
+
+    const handleSaved = (saved, editado, desdeSugerencia) => {
+        if (desdeSugerencia) {
+            setSuggestions(prev => prev.map(x => x.id === desdeSugerencia.id ? { ...x, status: 'Conseguido', convertedOrderId: saved.id } : x));
+        }
         // El alta devuelve el pedido sin la nav del encargado: se completa con la lista.
         const conEncargado = {
             ...saved,
@@ -203,6 +249,23 @@ export default function CustomerOrders() {
                 </div>
             </div>
 
+            <div className="tabs-container">
+                <button className={`tab-button ${tab === 'pedidos' ? 'active' : ''}`} onClick={() => setTab('pedidos')}>Pedidos</button>
+                <button className={`tab-button ${tab === 'sugerencias' ? 'active' : ''}`} onClick={() => setTab('sugerencias')}>
+                    Sugerencias / Rebotes{pendientes > 0 ? ` (${pendientes})` : ''}
+                </button>
+            </div>
+
+            {tab === 'sugerencias' ? (
+                <SuggestionsTab
+                    suggestions={suggestions}
+                    onNew={() => setFormModal({ order: null, initialMode: 'sugerencia' })}
+                    onConvert={(s) => setFormModal({ order: null, fromSuggestion: s })}
+                    onEdit={(s) => setFormModal({ order: null, suggestion: s })}
+                    onStatus={handleSuggestionStatus}
+                    onDelete={handleSuggestionDelete}
+                />
+            ) : (<>
             <div style={{ marginBottom: '1.5rem' }}>
                 <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
                     <span style={{ fontWeight: 600, color: '#4b5563', marginRight: '0.5rem' }}>Estado:</span>
@@ -386,6 +449,7 @@ export default function CustomerOrders() {
                     </tbody>
                 </table>
             </div>
+            </>)}
 
             {deleteModal.show && (
                 <div className="modal-overlay" style={{ zIndex: 3000 }}>
@@ -424,13 +488,17 @@ export default function CustomerOrders() {
 
             {formModal && (
                 <OrderFormModal
-                    key={formModal.order?.id ?? 'nuevo'}
+                    key={formModal.order?.id ?? formModal.suggestion?.id ?? formModal.fromSuggestion?.id ?? 'nuevo'}
                     order={formModal.order}
+                    suggestion={formModal.suggestion}
+                    fromSuggestion={formModal.fromSuggestion}
+                    initialMode={formModal.initialMode}
                     employees={employees}
                     branches={availableBranches}
                     defaultBranch={user?.branch || ''}
                     onClose={() => setFormModal(null)}
                     onSaved={handleSaved}
+                    onSuggestionSaved={handleSuggestionSaved}
                 />
             )}
 

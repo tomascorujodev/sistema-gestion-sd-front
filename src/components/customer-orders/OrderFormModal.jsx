@@ -289,6 +289,7 @@ export default function OrderFormModal({
                                         bloqueo={bloqueo}
                                         busquedaInicial={fromSuggestion?.productText || ''}
                                         precios={quote?.precios}
+                                        incluirInactivos={!esWeb}
                                         aviso={sinDetalle && form.items.length === 0
                                             ? `Pedido cargado antes del catálogo ("${order.product}"): conserva su monto. Si agregás productos, el monto se recalcula con ellos.`
                                             : null}
@@ -471,7 +472,11 @@ function Cliente({ form, set, conExtras, telefonoObligatorio }) {
  * Productos del pedido. El texto solo busca: un producto entra al pedido
  * únicamente eligiéndolo del desplegable (no se puede cargar texto libre).
  */
-function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinResultados, onChange }) {
+/**
+ * incluirInactivos: pedidos del panel. "Inactivo" solo saca el producto de la
+ * web; en el local se vende igual. El stock no bloquea: se avisa.
+ */
+function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, incluirInactivos, onSinResultados, onChange }) {
     const [busqueda, setBusqueda] = useState(busquedaInicial);
     const [resultados, setResultados] = useState({ texto: '', lista: [] });
     const [abierto, setAbierto] = useState(!!busquedaInicial);
@@ -489,13 +494,13 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
         const t = setTimeout(async () => {
             try {
                 const { data } = await axios.get(`${API}/api/products`, { params: { search: texto, pageSize: 10 } });
-                if (id === ultimo.current) setResultados({ texto, lista: (data.items || []).filter(p => p.isActive !== false) });
+                if (id === ultimo.current) setResultados({ texto, lista: (data.items || []).filter(p => incluirInactivos || p.isActive !== false) });
             } catch {
                 if (id === ultimo.current) setResultados({ texto, lista: [] });
             }
         }, 250);
         return () => clearTimeout(t);
-    }, [texto, bloqueo]);
+    }, [texto, bloqueo, incluirInactivos]);
 
     // Cerrar el desplegable al hacer clic afuera (el desplegable está en un portal: también cuenta como adentro).
     useEffect(() => {
@@ -545,7 +550,7 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
         const existe = items.find(i => i.productId === p.id);
         onChange(existe
             ? items.map(i => i.productId === p.id ? { ...i, quantity: Math.min(99, i.quantity + 1) } : i)
-            : [...items, { productId: p.id, name: p.name, sku: p.sku, quantity: 1, unitPrice: p.price }]);
+            : [...items, { productId: p.id, name: p.name, sku: p.sku, quantity: 1, unitPrice: p.price, stock: p.stock, isActive: p.isActive }]);
         setBusqueda('');
         setAbierto(false);
         setActivo(0);
@@ -597,6 +602,7 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
                                     <span className="ofm-option-name">{p.name}</span>
                                     <span className="ofm-option-meta">
                                         {p.sku} · {formatMoney(p.price)} · <span className={p.stock > 0 ? '' : 'sin-stock'}>stock {p.stock}</span>
+                                        {p.isActive === false && <> · <span className="ofm-tag">no se vende en la web</span></>}
                                     </span>
                                 </button>
                             ))}
@@ -624,7 +630,12 @@ function ItemsEditor({ items, bloqueo, aviso, busquedaInicial, precios, onSinRes
                         <div key={i.productId} className="ofm-item">
                             <div style={{ minWidth: 0 }}>
                                 <div className="ofm-item-name">{i.name}</div>
-                                <div className="ofm-item-meta">{i.sku}{precioDe(i) != null ? ` · ${formatMoney(precioDe(i))} c/u` : ''}</div>
+                                <div className="ofm-item-meta">
+                                    {i.sku}{precioDe(i) != null ? ` · ${formatMoney(precioDe(i))} c/u` : ''}
+                                    {i.stock != null && i.quantity > i.stock && (
+                                        <span className="sin-stock"> · {i.stock > 0 ? `solo hay ${i.stock} en stock` : 'sin stock'}</span>
+                                    )}
+                                </div>
                             </div>
                             <input type="number" min="1" max="99" className="input-field" aria-label={`Cantidad de ${i.name}`} disabled={!!bloqueo}
                                 value={i.quantity} onChange={e => cantidad(i.productId, parseInt(e.target.value))} />

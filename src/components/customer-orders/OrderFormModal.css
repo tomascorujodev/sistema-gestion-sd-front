@@ -160,6 +160,18 @@
 
 .ofm-option-meta .sin-stock { color: var(--color-text-danger); }
 
+.ofm-item-meta .sin-stock { color: var(--color-text-warning); font-weight: 500; }
+
+.ofm-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-bg-warning-subtle);
+  color: var(--color-text-warning);
+  white-space: nowrap;
+}
+
 .ofm-empty {
   padding: 10px 12px;
   font-size: 13px;

@@ -35,6 +35,9 @@ import LoyaltyMovements from './pages/LoyaltyMovements';
 import LoyaltyRedemptions from './pages/LoyaltyRedemptions';
 import LoyaltyRewards from './pages/LoyaltyRewards';
 import LoyaltySettings from './pages/LoyaltySettings';
+import PosTerminals from './pages/PosTerminals';
+import FiscalBranches from './pages/FiscalBranches';
+import CounterDiscounts from './pages/CounterDiscounts';
 
 function App() {
   return (
@@ -83,6 +86,9 @@ function App() {
               <Route path="/secciones-web/:id" element={<StoreSectionEdit />} />
               <Route path="/fidelizacion/catalogo" element={<LoyaltyRewards />} />
               <Route path="/fidelizacion/configuracion" element={<LoyaltySettings />} />
+              <Route path="/facturacion/cajas" element={<PosTerminals />} />
+              <Route path="/facturacion/datos-fiscales" element={<FiscalBranches />} />
+              <Route path="/facturacion/descuentos" element={<CounterDiscounts />} />
             </Route>
           </Route>
 

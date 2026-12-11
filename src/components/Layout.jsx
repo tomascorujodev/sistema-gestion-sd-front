@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import {
     LayoutDashboard, Package, ShoppingCart, FileText, Users, LogOut, Tag, DollarSign,
     ChevronDown, Menu, X, CalendarClock, Building2, Globe, Wrench, Store,
-    PanelLeftClose, PanelLeftOpen, TimerOff, Play, Gift
+    PanelLeftClose, PanelLeftOpen, TimerOff, Play, Gift, Receipt
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import ConfirmationModal from './ConfirmationModal';
@@ -177,6 +177,11 @@ export default function Layout() {
             { to: '/fidelizacion/configuracion', label: 'Configuración' }
         ] : [])
     ];
+    const facturacionItems = [
+        { to: '/facturacion/cajas', label: 'Cajas' },
+        { to: '/facturacion/datos-fiscales', label: 'Datos fiscales' },
+        { to: '/facturacion/descuentos', label: 'Descuentos de mostrador' }
+    ];
     const cajaItems = [
         { to: '/admin', label: 'Historial de Caja' },
         { to: '/cash-register-log', label: 'Registro de Caja' }
@@ -185,6 +190,7 @@ export default function Layout() {
     // Los grupos arrancan abiertos si la ruta actual está dentro de ellos
     const [isWebOpen, setIsWebOpen] = useState(() => webItems.some(i => i.to === pathname));
     const [isCajaOpen, setIsCajaOpen] = useState(() => cajaItems.some(i => i.to === pathname));
+    const [isFacturacionOpen, setIsFacturacionOpen] = useState(() => facturacionItems.some(i => i.to === pathname));
     const [isFidelizacionOpen, setIsFidelizacionOpen] = useState(() => fidelizacionItems.some(i => i.to === pathname));
 
     const handleConfirmEndShift = async () => {
@@ -393,6 +399,16 @@ export default function Layout() {
                                 open={isCajaOpen}
                                 onToggle={() => setIsCajaOpen(!isCajaOpen)}
                                 onCollapsedClick={() => navigate('/admin')}
+                            />
+                            <NavGroup
+                                icon={Receipt}
+                                label="Facturación"
+                                items={facturacionItems}
+                                pathname={pathname}
+                                collapsed={collapsed}
+                                open={isFacturacionOpen}
+                                onToggle={() => setIsFacturacionOpen(!isFacturacionOpen)}
+                                onCollapsedClick={() => navigate('/facturacion/cajas')}
                             />
                             <NavItem to="/employees" icon={Users} label="Empleados" active={pathname === '/employees'} collapsed={collapsed} />
                             <NavItem to="/maintenance" icon={Wrench} label="Mantenimiento" active={pathname === '/maintenance'} collapsed={collapsed} />

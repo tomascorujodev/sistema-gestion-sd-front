@@ -105,3 +105,10 @@
     .fact-ticket { width: 100%; }
     .fact-form, .fact-form--3, .fact-fields { grid-template-columns: 1fr; }
 }
+
+/* Cierres de caja (F5) */
+.fact-filtros { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1rem; }
+.fact-filtros .form-group { min-width: 160px; margin: 0; }
+.fact-cierre { width: 860px; max-width: calc(100vw - 32px); }
+.fact-cierre .modal-body { display: flex; flex-direction: column; gap: 1rem; max-height: 70vh; overflow: auto; }
+.fact-cierre__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }

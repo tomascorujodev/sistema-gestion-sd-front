@@ -183,6 +183,7 @@ export default function Layout() {
         { to: '/facturacion/descuentos', label: 'Descuentos de mostrador' }
     ];
     const cajaItems = [
+        { to: '/cierres-caja', label: 'Cierres de caja' },
         { to: '/admin', label: 'Historial de Caja' },
         { to: '/cash-register-log', label: 'Registro de Caja' }
     ];

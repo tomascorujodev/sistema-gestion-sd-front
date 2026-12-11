@@ -1,0 +1,107 @@
+/* Pantallas de Facturación (Figma "Facturación Street Dog" · Panel · F2). Usa los tokens de index.css. */
+
+.fact .notice { margin-bottom: 1rem; }
+
+.fact-table td { vertical-align: middle; }
+.fact-sub { display: block; font-size: 12px; color: var(--color-text-tertiary); margin-top: 2px; }
+.fact-strong { color: var(--color-text-primary); font-weight: 500; }
+.fact-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
+.fact-group td {
+    background: var(--color-bg-subtle);
+    font-size: 13px;
+    padding-top: 0.55rem;
+    padding-bottom: 0.55rem;
+}
+.fact-group__title { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; color: var(--color-text-primary); }
+.fact-group__title svg { width: 16px; height: 16px; }
+.fact-group__detail { font-weight: 400; color: var(--color-text-tertiary); font-size: 12px; margin-left: 0.5rem; }
+
+/* Modal "Vincular caja" */
+.fact-code {
+    display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+    padding: 1.5rem 1rem;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-subtle);
+}
+.fact-code__value {
+    font-size: 44px; font-weight: 700; letter-spacing: 6px;
+    color: var(--color-text-primary); font-variant-numeric: tabular-nums;
+    user-select: all;
+}
+.fact-steps { list-style: none; margin: 1rem 0 0.5rem; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.fact-steps li { display: flex; align-items: center; gap: 0.6rem; color: var(--color-text-secondary); font-size: 14px; }
+.fact-steps li span {
+    flex: none; width: 24px; height: 24px; border-radius: var(--radius-full);
+    background: var(--color-bg-brand); color: var(--color-text-on-brand);
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+}
+.fact-note { font-size: 12px; color: var(--color-text-tertiary); margin: 0.5rem 0 0; }
+
+/* Formularios en grilla */
+.fact-form { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.fact-form--3 { grid-template-columns: repeat(3, 1fr); }
+.fact-form__full { grid-column: 1 / -1; }
+
+/* Datos fiscales */
+.fact-contrib {
+    display: flex; flex-wrap: wrap; gap: 2rem; align-items: center;
+    padding: 1rem 1.25rem; margin-bottom: 1.25rem;
+    background: var(--color-bg-subtle); border-radius: var(--radius-md);
+}
+.fact-contrib dt { font-size: 12px; color: var(--color-text-tertiary); }
+.fact-contrib dd { margin: 2px 0 0; font-weight: 500; color: var(--color-text-primary); }
+.fact-contrib p { flex: 1; min-width: 220px; margin: 0; font-size: 12px; color: var(--color-text-tertiary); }
+.fact-local { display: flex; gap: 1.5rem; padding: 1.25rem; margin-bottom: 1rem; }
+.fact-local__data { flex: 1; display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.fact-local__head { display: flex; align-items: center; gap: 0.6rem; }
+.fact-local__head h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.fact-local__head .btn { margin-left: auto; }
+.fact-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem 1.5rem; margin: 0; }
+.fact-fields dt { font-size: 12px; color: var(--color-text-tertiary); }
+.fact-fields dd { margin: 2px 0 0; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.fact-fields dd.falta { color: var(--color-text-danger); font-weight: 500; }
+.fact-ticket {
+    flex: none; width: 260px; align-self: flex-start;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 0.9rem 1rem; text-align: center;
+    border: 1px dashed var(--color-border-strong); border-radius: var(--radius-sm);
+    font-size: 11px; color: var(--color-text-primary); background: #fff;
+}
+.fact-ticket__label { font-size: 10px; font-weight: 600; color: var(--color-text-tertiary); margin-bottom: 4px; }
+.fact-ticket__brand { font-weight: 700; }
+.fact-ticket .falta { color: var(--color-text-danger); }
+
+/* Descuentos: alcance */
+.fact-scope { display: flex; flex-direction: column; gap: 0.5rem; }
+.fact-scope__title { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
+.fact-pills { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.fact-pill {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    padding: 4px 8px 4px 10px; border-radius: var(--radius-full);
+    border: 1px solid var(--color-border-brand); background: var(--color-bg-brand-subtle);
+    color: var(--color-text-brand); font-size: 13px; font-weight: 500;
+}
+.fact-pill button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
+.fact-search { position: relative; }
+.fact-results {
+    position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px);
+    margin: 0; padding: 4px; list-style: none; max-height: 220px; overflow: auto;
+    background: var(--color-bg-surface); border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md); box-shadow: var(--shadow-modal);
+}
+.fact-results li button {
+    width: 100%; text-align: left; border: 0; background: none; padding: 0.5rem 0.6rem;
+    border-radius: var(--radius-sm); cursor: pointer; font: inherit; color: var(--color-text-primary);
+}
+.fact-results li button:hover { background: var(--color-bg-hover); }
+.fact-summary { padding: 0.6rem 0.9rem; border-radius: var(--radius-md); background: var(--color-bg-subtle); font-size: 13px; }
+.fact-summary strong { color: var(--color-text-primary); }
+.fact-muted { color: var(--color-text-tertiary); font-size: 13px; }
+.fact-pct { color: var(--color-text-success); font-weight: 600; }
+
+@media (max-width: 900px) {
+    .fact-local { flex-direction: column; }
+    .fact-ticket { width: 100%; }
+    .fact-form, .fact-form--3, .fact-fields { grid-template-columns: 1fr; }
+}

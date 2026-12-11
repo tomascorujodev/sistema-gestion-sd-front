@@ -180,9 +180,11 @@ export default function Layout() {
     const facturacionItems = [
         { to: '/facturacion/cajas', label: 'Cajas' },
         { to: '/facturacion/datos-fiscales', label: 'Datos fiscales' },
-        { to: '/facturacion/descuentos', label: 'Descuentos de mostrador' }
+        { to: '/facturacion/descuentos', label: 'Descuentos de mostrador' },
+        { to: '/facturacion/cuentas', label: 'Cuentas corrientes' }
     ];
     const cajaItems = [
+        { to: '/cierres-caja', label: 'Cierres de caja' },
         { to: '/admin', label: 'Historial de Caja' },
         { to: '/cash-register-log', label: 'Registro de Caja' }
     ];

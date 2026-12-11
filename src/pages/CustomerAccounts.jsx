@@ -11,6 +11,8 @@ const CUENTAS = `${API}/api/customer-accounts`;
 const pesos = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dinero = (n) => (n == null ? '—' : `$ ${pesos.format(n)}`);
 const formatearDni = (dni = '') => dni.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+/** "DNI 30.123.456", "CUIT 30712345678" o "Sin documento" (clientes traídos de Posberry). */
+const documento = (c) => (c.dni ? `DNI ${formatearDni(c.dni)}` : c.cuit ? `CUIT ${c.cuit}` : 'Sin documento');
 const sinAcentos = (s = '') => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const nuevaClave = () => crypto.randomUUID();
 const DIAS_VENCIDA = 30;
@@ -99,7 +101,10 @@ export default function CustomerAccounts() {
                 breadcrumb={[{ label: 'Facturación' }, { label: 'Cuentas corrientes' }]}
                 title="Cuentas corrientes"
                 subtitle="Clientes que compran a cuenta. La venta sale con ticket no fiscal; la factura se hace al cobrar, por lo que paga."
-                actions={<button className="btn btn-primary" onClick={() => setModal({ tipo: 'habilitar' })}><Plus /> Habilitar cuenta</button>}
+                actions={<div className="fact-actions">
+                    <Link className="btn btn-secondary" to="/facturacion/cuentas/importar">Importar de Posberry</Link>
+                    <button className="btn btn-primary" onClick={() => setModal({ tipo: 'habilitar' })}><Plus /> Habilitar cuenta</button>
+                </div>}
             />
             <div className="notice notice--info">
                 Cada cobro cancela primero la deuda más vieja. Las ventas sin internet de la caja suben solas al volver la conexión y se imputan en orden.
@@ -149,7 +154,7 @@ export default function CustomerAccounts() {
                             const usado = c.limite > 0 ? Math.round((Math.max(c.saldo, 0) / c.limite) * 100) : null;
                             return (
                                 <tr key={c.customerId}>
-                                    <td><Link to={`/facturacion/cuentas/${c.customerId}`} className="fact-strong">{c.nombre || 'Sin nombre'}</Link><span className="fact-sub">DNI {formatearDni(c.dni)}</span></td>
+                                    <td><Link to={`/facturacion/cuentas/${c.customerId}`} className="fact-strong">{c.nombre || 'Sin nombre'}</Link><span className="fact-sub">{documento(c)}</span></td>
                                     <td className={`fact-strong ${c.saldo <= 0 ? 'fact-exito' : e.badge === 'badge--danger' ? 'fact-peligro' : ''}`}>{dinero(c.saldo)}</td>
                                     <td>
                                         {c.limite > 0 ? dinero(c.limite) : 'Sin límite'}
@@ -256,7 +261,7 @@ export function CustomerAccountDetail() {
             <PageHeader
                 breadcrumb={[{ label: 'Cuentas corrientes', to: '/facturacion/cuentas' }, { label: c.nombre || `Cliente #${c.customerId}` }]}
                 title={c.nombre || `Cliente #${c.customerId}`}
-                subtitle={`DNI ${formatearDni(c.dni)} · ${!existe ? 'sin cuenta corriente' : c.habilitada ? 'cuenta habilitada' : 'cuenta deshabilitada'}${c.notas ? ` · ${c.notas}` : ''}`}
+                subtitle={`${documento(c)} · ${!existe ? 'sin cuenta corriente' : c.habilitada ? 'cuenta habilitada' : 'cuenta deshabilitada'}${c.notas ? ` · ${c.notas}` : ''}`}
                 actions={
                     <div className="fact-actions">
                         <button className="btn btn-secondary" onClick={() => setModal({ tipo: 'editar' })}>{existe ? 'Editar cuenta' : 'Habilitar cuenta'}</button>

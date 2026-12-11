@@ -40,6 +40,7 @@ import CashSessions from './pages/CashSessions';
 import FiscalBranches from './pages/FiscalBranches';
 import CounterDiscounts from './pages/CounterDiscounts';
 import CustomerAccounts, { CustomerAccountDetail } from './pages/CustomerAccounts';
+import ImportarPosberry from './pages/ImportarPosberry';
 
 function App() {
   return (
@@ -93,6 +94,7 @@ function App() {
               <Route path="/facturacion/datos-fiscales" element={<FiscalBranches />} />
               <Route path="/facturacion/descuentos" element={<CounterDiscounts />} />
               <Route path="/facturacion/cuentas" element={<CustomerAccounts />} />
+              <Route path="/facturacion/cuentas/importar" element={<ImportarPosberry />} />
               <Route path="/facturacion/cuentas/:id" element={<CustomerAccountDetail />} />
             </Route>
           </Route>

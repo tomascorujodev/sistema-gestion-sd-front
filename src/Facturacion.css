@@ -147,3 +147,4 @@
     .fact-stats, .fact-stats--4 { grid-template-columns: 1fr 1fr; }
     .fact-tabs__search { width: 100%; padding: 0.4rem 1rem; }
 }
+.fact-pendiente { border-color: var(--color-text-danger) !important; }

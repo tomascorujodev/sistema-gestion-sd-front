@@ -39,6 +39,7 @@ import PosTerminals from './pages/PosTerminals';
 import CashSessions from './pages/CashSessions';
 import FiscalBranches from './pages/FiscalBranches';
 import CounterDiscounts from './pages/CounterDiscounts';
+import CustomerAccounts, { CustomerAccountDetail } from './pages/CustomerAccounts';
 
 function App() {
   return (
@@ -91,6 +92,8 @@ function App() {
               <Route path="/cierres-caja" element={<CashSessions />} />
               <Route path="/facturacion/datos-fiscales" element={<FiscalBranches />} />
               <Route path="/facturacion/descuentos" element={<CounterDiscounts />} />
+              <Route path="/facturacion/cuentas" element={<CustomerAccounts />} />
+              <Route path="/facturacion/cuentas/:id" element={<CustomerAccountDetail />} />
             </Route>
           </Route>
 

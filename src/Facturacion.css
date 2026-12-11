@@ -112,3 +112,38 @@
 .fact-cierre { width: 860px; max-width: calc(100vw - 32px); }
 .fact-cierre .modal-body { display: flex; flex-direction: column; gap: 1rem; max-height: 70vh; overflow: auto; }
 .fact-cierre__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+
+/* Cuentas corrientes (F6-A) */
+.fact-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.fact-stats--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fact-stat {
+    display: flex; flex-direction: column; gap: 4px; padding: 1rem 1.25rem;
+    background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg);
+}
+.fact-stat__titulo { font-size: 13px; font-weight: 500; color: var(--color-text-secondary); }
+.fact-stat__valor { font-size: 24px; font-weight: 600; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.fact-peligro { color: var(--color-text-danger) !important; }
+.fact-exito { color: var(--color-text-success) !important; }
+.fact-tabs { align-items: center; }
+.fact-tabs__search { margin-left: auto; width: 300px; padding: 0.4rem 1rem 0.4rem 0; }
+.fact-tabs__search svg { top: calc(0.4rem + 12px) !important; }
+.fact-segmento { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.fact-imputa {
+    display: flex; flex-direction: column; gap: 6px; padding: 0.75rem 0.9rem; font-size: 13px;
+    background: var(--color-bg-subtle); border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+}
+.fact-imputa__renglon { display: flex; justify-content: space-between; gap: 1rem; color: var(--color-text-secondary); }
+.fact-imputa__renglon > :last-child { color: var(--color-text-primary); font-weight: 500; text-align: right; }
+.fact-renglones { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fact-renglones li { display: flex; justify-content: space-between; gap: 1rem; }
+.fact-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fact-lista li > a, .fact-lista li > button {
+    width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+    padding: 0.6rem 0.75rem; border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+    background: var(--color-bg-surface); font: inherit; color: var(--color-text-primary); cursor: pointer; text-decoration: none; text-align: left;
+}
+.fact-lista li > a:hover, .fact-lista li > button:hover { background: var(--color-bg-hover); }
+@media (max-width: 900px) {
+    .fact-stats, .fact-stats--4 { grid-template-columns: 1fr 1fr; }
+    .fact-tabs__search { width: 100%; padding: 0.4rem 1rem; }
+}

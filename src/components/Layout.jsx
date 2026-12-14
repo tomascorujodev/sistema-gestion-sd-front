@@ -351,7 +351,7 @@ export default function Layout() {
                     {isAdmin && (
                         <NavItem to="/entities" icon={Building2} label="Gestión Entidades" active={pathname === '/entities'} collapsed={collapsed} />
                     )}
-                    <NavItem to="/suppliers" icon={ShoppingCart} label="Proveedores" active={pathname === '/suppliers'} collapsed={collapsed} />
+                    <NavItem to="/suppliers" icon={ShoppingCart} label="Acreedores" active={pathname === '/suppliers'} collapsed={collapsed} />
                     <NavItem to="/vencimientos" icon={CalendarClock} label="Vencimientos" active={pathname === '/vencimientos'} collapsed={collapsed} />
                     <NavItem to="/reports" icon={FileText} label="Informes" active={pathname === '/reports'} collapsed={collapsed} />
                     <NavItem to="/promotions" icon={Tag} label="Promociones" active={pathname === '/promotions'} collapsed={collapsed} />

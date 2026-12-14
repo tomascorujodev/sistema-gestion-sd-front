@@ -33,7 +33,7 @@ export default function Suppliers() {
     return (
         <div className="container">
             <div className="page-header">
-                <h1>Gestión de Proveedores</h1>
+                <h1>Gestión de Acreedores</h1>
                 <p>Administración unificada de compras, pagos y faltantes</p>
             </div>
 

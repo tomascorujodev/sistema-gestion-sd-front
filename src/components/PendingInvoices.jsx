@@ -108,6 +108,19 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
 
     useEffect(() => { cargar(); }, [cargar]);
 
+    // Valores de los autofiltros. Se vuelven a pedir después de cada edición en la
+    // fila (medio, día, semana): así un valor nuevo aparece en el embudo sin recargar.
+    const pedidoOpciones = useRef(0);
+    const cargarOpciones = useCallback(async () => {
+        const n = ++pedidoOpciones.current;
+        try {
+            const r = await axios.get(`${API}/api/supplierinvoices/filter-options?${parametros(filtros, q)}`);
+            if (n === pedidoOpciones.current) setOpciones(r.data);
+        } catch {
+            // Si falla, quedan las opciones anteriores; la próxima carga las corrige.
+        }
+    }, [filtros, q]);
+
     const aplicar = (id, valor) => setFiltros(f => ({ ...f, [id]: valor }));
     const enInicio = useMemo(
         () => JSON.stringify(filtros) === JSON.stringify(FILTROS_INICIALES) && !q.trim(),
@@ -119,6 +132,7 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
         setDatos(d => ({ ...d, items: d.items.map(i => (i.id === inv.id ? { ...i, [campo]: valor || null } : i)) }));
         try {
             await axios.patch(`${API}/api/supplierinvoices/${inv.id}`, { [campo]: valor || null });
+            cargarOpciones();
         } catch (err) {
             setDatos(d => ({ ...d, items: antes }));
             setError(mensajeDeError(err, 'No se pudo guardar el cambio.'));

@@ -163,7 +163,7 @@ export default function MultiPaymentModal({ isOpen, onClose, invoices, onSuccess
 
                         <label className="ap-campo">
                             Notas (opcional)
-                            <textarea className="input-field ap-notas" rows={2} maxLength={300} value={notas} onChange={e => setNotas(e.target.value)} />
+                            <textarea className="input-field ap-notas" rows={5} maxLength={300} value={notas} onChange={e => setNotas(e.target.value)} />
                             <small>{notas.length}/300</small>
                         </label>
 
@@ -171,8 +171,8 @@ export default function MultiPaymentModal({ isOpen, onClose, invoices, onSuccess
                     </div>
 
                     <div className="modal-footer">
-                        <button type="button" onClick={onClose} className="btn btn-secondary btn-lg">Cancelar</button>
-                        <button type="submit" className="btn btn-primary btn-lg" disabled={guardando || total <= 0}>
+                        <button type="button" onClick={onClose} className="btn btn-secondary">Cancelar</button>
+                        <button type="submit" className="btn btn-primary" disabled={guardando || total <= 0}>
                             {guardando ? 'Guardando…' : `Confirmar pagos por ${pesos(total)}`}
                         </button>
                     </div>

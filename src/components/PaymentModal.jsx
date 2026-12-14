@@ -170,9 +170,9 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
                                             </select>
                                         )}
                                         <MontoInput value={l.monto} onChange={v => cambiar(l.id, 'monto', v)} disabled={l.medio === NC_CONTADO} ariaLabel="Monto" />
-                                        {l.medio !== NC_CONTADO && (
+                                        {l.medio !== NC_CONTADO ? (
                                             <button type="button" className="btn btn-secondary" onClick={() => pagarSaldo(l.id)} title="Completar con lo que falta del saldo">Pagar saldo</button>
-                                        )}
+                                        ) : <span aria-hidden="true" />}
                                         <button type="button" className="btn ap-borrar" onClick={() => setLineas(ls => ls.filter(x => x.id !== l.id))}
                                             aria-label="Quitar línea" title="Quitar línea" disabled={lineas.length === 1}>
                                             <Trash2 size={20} />
@@ -180,19 +180,19 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
                                     </div>
                                 ))}
 
-                                <div className="ap-botones">
-                                    <button type="button" className="btn btn-secondary btn-lg" onClick={() => setLineas(ls => [...ls, nuevaLinea('', null)])}>
+                                <div className="ap-llenar">
+                                    <button type="button" className="btn btn-secondary" onClick={() => setLineas(ls => [...ls, nuevaLinea('', null)])}>
                                         <Plus size={18} /> Agregar medio de pago
                                     </button>
                                     {puedeNc && (
-                                        <button type="button" className="btn btn-secondary btn-lg ap-btn-nc" onClick={aplicarNc}>
+                                        <button type="button" className="btn btn-secondary ap-btn-nc" onClick={aplicarNc}>
                                             Aplicar NC contado {pct}% ({pesos(montoNc)})
                                         </button>
                                     )}
-                                    {pct > 0 && inv.hasCashCreditNote && (
-                                        <span className="ap-nota">La NC contado ya se aplicó a esta factura.</span>
-                                    )}
                                 </div>
+                                {pct > 0 && inv.hasCashCreditNote && (
+                                    <p className="ap-nota">La NC contado ya se aplicó a esta factura.</p>
+                                )}
 
                                 <div className={`ap-cuenta ${Math.abs(queda) < 0.01 ? 'ap-cuenta--ok' : ''}`}>
                                     <div><span>Se paga ahora</span><strong>{pesos(suma)}</strong></div>
@@ -201,7 +201,7 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
 
                                 <label className="ap-campo">
                                     Notas (opcional)
-                                    <textarea className="input-field ap-notas" rows={2} maxLength={300} value={notas} onChange={e => setNotas(e.target.value)} />
+                                    <textarea className="input-field ap-notas" rows={5} maxLength={300} value={notas} onChange={e => setNotas(e.target.value)} />
                                     <small>{notas.length}/300</small>
                                 </label>
                             </section>
@@ -229,13 +229,12 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
                                                     {p.voidedAt ? (
                                                         <span className="status-badge">Anulado {p.voidedBy ? `por ${p.voidedBy}` : ''}</span>
                                                     ) : esAdmin && (anulando === p.id ? (
-                                                        <span className="ap-botones">
-                                                            ¿Anular?
-                                                            <button type="button" className="btn btn-danger btn-sm" onClick={() => anular(p)}>Sí, anular</button>
-                                                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAnulando(null)}>No</button>
+                                                        <span className="ap-anular">
+                                                            <button type="button" className="btn btn-danger" onClick={() => anular(p)}>Sí, anular</button>
+                                                            <button type="button" className="btn btn-secondary" onClick={() => setAnulando(null)}>No</button>
                                                         </span>
                                                     ) : (
-                                                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAnulando(p.id)}>
+                                                        <button type="button" className="btn btn-secondary ap-btn-tabla" onClick={() => setAnulando(p.id)}>
                                                             <Ban size={14} /> Anular
                                                         </button>
                                                     ))}
@@ -249,9 +248,9 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
                     </div>
 
                     <div className="modal-footer">
-                        <button type="button" onClick={cerrar} className="btn btn-secondary btn-lg">{pagando ? 'Cancelar' : 'Cerrar'}</button>
+                        <button type="button" onClick={cerrar} className="btn btn-secondary">{pagando ? 'Cancelar' : 'Cerrar'}</button>
                         {pagando && (
-                            <button type="submit" className="btn btn-primary btn-lg" disabled={guardando || suma <= 0}>
+                            <button type="submit" className="btn btn-primary" disabled={guardando || suma <= 0}>
                                 {guardando ? 'Guardando…' : `Confirmar pago de ${pesos(suma)}`}
                             </button>
                         )}

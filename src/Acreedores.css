@@ -503,22 +503,26 @@
   font-size: 17px;
 }
 
-/* El motivo/notas no se redimensiona. */
+/* Notas: no se redimensiona; alto para ~300 caracteres (5 líneas). */
 .ap-notas {
   resize: none;
+  min-height: 136px;
   font-size: 16px;
+  line-height: 24px;
 }
 
 .ap-linea {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) minmax(240px, 1.2fr) auto auto;
+  /* medio | monto | Pagar saldo | quitar: las columnas de botones tienen ancho fijo */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 150px var(--ap-alto);
   gap: var(--space-2);
   align-items: center;
   margin-bottom: var(--space-2);
 }
 
-.ap-linea .btn {
-  height: 52px;
+.ap-linea .ap-borrar {
+  width: var(--ap-alto);
+  padding: 0;
 }
 
 .ap-linea__nc {
@@ -646,4 +650,83 @@
 /* Otras hojas ponen grilla en .modal-body: acá va en una columna. */
 .ap-modal .modal-form .modal-body {
   display: block;
+}
+
+/* ---------- Modales de pago: un solo sistema de botones ----------
+   Mismo alto y misma letra en todos; las filas de botones reparten el ancho
+   en partes iguales. */
+.ap-modal {
+  --ap-alto: 52px;
+  --ap-letra: 15px;
+}
+
+.ap-modal .btn {
+  height: var(--ap-alto);
+  padding: 0 var(--space-4);
+  font-size: var(--ap-letra);
+}
+
+.ap-modal .ap-input-lg {
+  min-height: var(--ap-alto);
+  height: var(--ap-alto);
+  font-size: 16px;
+}
+
+.ap-modal .ap-monto {
+  min-height: var(--ap-alto);
+  height: var(--ap-alto);
+}
+
+.ap-llenar,
+.ap-modal .modal-footer {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.ap-llenar .btn,
+.ap-modal .modal-footer .btn {
+  width: 100%;
+  white-space: normal;
+  line-height: 18px;
+}
+
+/* En la tabla del historial los botones son más bajos pero con la misma letra. */
+.ap-modal .ap-btn-tabla,
+.ap-modal .ap-anular .btn {
+  height: 40px;
+}
+
+.ap-anular {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--space-2);
+}
+
+.ap-modal .ap-nota {
+  margin: var(--space-2) 0 0;
+}
+
+@media (max-width: 720px) {
+  .ap-llenar,
+  .ap-modal .modal-footer {
+    grid-auto-flow: row;
+  }
+}
+
+/* La barra de scroll del cuerpo le come ancho al contenido: se reserva una barra
+   fina (~8px) y se descuenta del margen, así el contenido y los botones del pie
+   terminan en la misma línea. */
+.ap-modal .modal-form .modal-body {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  padding-right: calc(var(--space-6) - 8px);
+}
+
+/* La fecha ocupa el mismo ancho que el resto de los campos de una fila. */
+.ap-modal .ap-fila-campos .ap-campo {
+  flex: 1;
+  min-width: 220px;
 }

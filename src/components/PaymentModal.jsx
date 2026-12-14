@@ -1,203 +1,260 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { DollarSign, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, AlertCircle, Ban, Receipt } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import MontoInput from './MontoInput';
+import {
+    API, NC_CONTADO, NC_MANUAL, centavos, fechaCorta, ncContado, hoyISO, mensajeDeError, pesos, useMediosPago,
+} from '../acreedores';
+import '../Acreedores.css';
 
-export default function PaymentModal({ isOpen, onClose, invoice, onSuccess }) {
-    const [paymentLines, setPaymentLines] = useState([]);
-    const [globalNotes, setGlobalNotes] = useState('');
-    const [loading, setLoading] = useState(false);
+let siguienteId = 1;
+const nuevaLinea = (medio, monto) => ({ id: siguienteId++, medio, monto });
+
+/**
+ * Pagos de un comprobante: resumen, nuevo pago (varias líneas) e historial con anulación.
+ * Con soloHistorial no muestra el formulario (comprobante pagado o consulta).
+ */
+export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSuccess, soloHistorial = false }) {
+    const { user } = useAuth();
+    const esAdmin = user?.role === 'Admin';
+    const medios = useMediosPago();
+
+    const [inv, setInv] = useState(inicial);
+    const [pagos, setPagos] = useState([]);
+    const [lineas, setLineas] = useState([]);
+    const [fecha, setFecha] = useState(hoyISO());
+    const [notas, setNotas] = useState('');
+    const [error, setError] = useState('');
+    const [guardando, setGuardando] = useState(false);
+    const [anulando, setAnulando] = useState(null);
+    const [huboCambios, setHuboCambios] = useState(false);
+
+    const cargarPagos = useCallback(async (id) => {
+        try {
+            const r = await axios.get(`${API}/api/supplierinvoices/${id}/payments`);
+            setPagos(r.data);
+        } catch (err) {
+            setError(mensajeDeError(err, 'No se pudo cargar el historial.'));
+        }
+    }, []);
 
     useEffect(() => {
-        if (isOpen && invoice) {
-            const max = invoice.totalAmount - invoice.paidAmount;
-            setPaymentLines([{ id: Date.now(), amount: max.toString(), paymentMethod: 'Efectivo', auto: false }]);
-            setGlobalNotes('');
-        }
-    }, [isOpen, invoice]);
+        if (!isOpen || !inicial) return;
+        setInv(inicial);
+        setLineas([nuevaLinea(inicial.plannedPaymentMethod || '', centavos(inicial.balance))]);
+        setFecha(hoyISO());
+        setNotas('');
+        setError('');
+        setAnulando(null);
+        setHuboCambios(false);
+        cargarPagos(inicial.id);
+    }, [isOpen, inicial, cargarPagos]);
 
-    if (!isOpen || !invoice) return null;
+    if (!isOpen || !inv) return null;
 
-    const maxAmount = invoice.totalAmount - invoice.paidAmount;
-    const ccPercent = invoice.supplier?.cashCreditNotePercentage || 0;
+    const pct = inv.cashCreditNotePercentage || 0;
+    const montoNc = ncContado(inv.totalAmount, pct);
+    const tieneNc = inv.hasCashCreditNote || lineas.some(l => l.medio === NC_CONTADO);
+    const puedeNc = pct > 0 && !tieneNc;
+    const suma = centavos(lineas.reduce((a, l) => a + (Number(l.monto) || 0), 0));
+    const queda = centavos(inv.balance - suma);
+    const pagando = !soloHistorial && inv.status !== 'Pagado' && esAdmin;
 
-    const handleAddLine = () => {
-        setPaymentLines([...paymentLines, { id: Date.now(), amount: '', paymentMethod: 'Efectivo', auto: false }]);
+    const cambiar = (id, campo, valor) => setLineas(ls => ls.map(l => (l.id === id ? { ...l, [campo]: valor } : l)));
+
+    const aplicarNc = () => {
+        // La NC baja lo que hay que pagar: se descuenta de la primera línea si estaba en el saldo.
+        setLineas(ls => {
+            const otras = ls.map((l, i) => (i === 0 && centavos(l.monto) === centavos(inv.balance)
+                ? { ...l, monto: centavos(l.monto - montoNc) } : l));
+            return [nuevaLinea(NC_CONTADO, montoNc), ...otras];
+        });
     };
 
-    const handleRemoveLine = (id) => {
-        setPaymentLines(paymentLines.filter(l => l.id !== id));
+    const pagarSaldo = (id) => {
+        const otras = lineas.filter(l => l.id !== id).reduce((a, l) => a + (Number(l.monto) || 0), 0);
+        cambiar(id, 'monto', Math.max(0, centavos(inv.balance - otras)));
     };
 
-    const handleLineChange = (id, field, value) => {
-        setPaymentLines(prev => prev.map(line => {
-            if (line.id === id) {
-                const updated = { ...line, [field]: value };
-                if (field === 'paymentMethod') {
-                    if (value === 'Nota de crédito contado') {
-                        updated.amount = (invoice.totalAmount * ccPercent / 100).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-                        updated.auto = true;
-                    } else {
-                        updated.auto = false;
-                        updated.amount = ''; // reset amount so user types it
-                    }
-                }
-                return updated;
-            }
-            return line;
-        }));
+    const validar = () => {
+        if (!fecha) return 'Elegí la fecha del pago.';
+        if (lineas.length === 0) return 'Agregá al menos un medio de pago.';
+        if (lineas.some(l => !l.medio)) return 'Elegí el medio de pago de cada línea.';
+        if (lineas.some(l => !(Number(l.monto) > 0))) return 'Cada monto tiene que ser mayor a $ 0.';
+        if (suma > inv.balance + 0.01) return `Los pagos (${pesos(suma)}) superan el saldo (${pesos(inv.balance)}).`;
+        return '';
     };
 
-    const sumLines = paymentLines.reduce((acc, l) => acc + (parseFloat(l.amount) || 0), 0);
-
-    const handleSubmit = async (e) => {
+    const confirmar = async (e) => {
         e.preventDefault();
-
-        if (sumLines <= 0) {
-            alert('Debe ingresar al menos un monto de pago mayor a 0 en las líneas de pago.');
-            return;
-        }
-
-        if (sumLines > maxAmount + 0.01) {
-            alert('La suma de los pagos no puede superar el saldo pendiente general de la factura.');
-            return;
-        }
-
-        setLoading(true);
-
+        const msg = validar();
+        if (msg) { setError(msg); return; }
+        setGuardando(true);
+        setError('');
         try {
-            const payload = paymentLines.map(l => ({
-                amount: parseFloat(l.amount),
-                paymentMethod: l.paymentMethod,
-                notes: globalNotes
-            }));
-
-            await axios.post(`${import.meta.env.VITE_API_URL}/api/supplierinvoices/${invoice.id}/payments/batch`, payload);
-            
-            setLoading(false);
-            onSuccess();
+            await axios.post(`${API}/api/supplierinvoices/${inv.id}/payments/batch`, {
+                paymentDate: fecha,
+                notes: notas,
+                lines: lineas.map(l => ({ paymentMethod: l.medio, amount: l.medio === NC_CONTADO ? 0 : centavos(l.monto) })),
+            });
+            onSuccess?.();
             onClose();
         } catch (err) {
-            console.error(err);
-            alert('Error al registrar el pago');
-            setLoading(false);
+            setError(mensajeDeError(err, 'No se pudo registrar el pago.'));
+        } finally {
+            setGuardando(false);
         }
     };
+
+    const anular = async (pago) => {
+        setError('');
+        try {
+            await axios.post(`${API}/api/supplierinvoices/payments/${pago.id}/void`);
+            const r = await axios.get(`${API}/api/supplierinvoices/${inv.id}`);
+            setInv(r.data);
+            setLineas([nuevaLinea(r.data.plannedPaymentMethod || '', centavos(r.data.balance))]);
+            setHuboCambios(true);
+            setAnulando(null);
+            cargarPagos(inv.id);
+        } catch (err) {
+            setError(mensajeDeError(err, 'No se pudo anular el pago.'));
+        }
+    };
+
+    const cerrar = () => {
+        if (huboCambios) onSuccess?.();
+        onClose();
+    };
+
+    const opcionesMedio = [...new Set([...medios, inv.plannedPaymentMethod].filter(Boolean))];
 
     return (
         <div className="modal-overlay">
-            <div className="modal-content" style={{ maxWidth: '750px' }}>
+            <div className="modal-content ap-modal" role="dialog" aria-labelledby="ap-pago-titulo">
                 <div className="modal-header">
-                    <h2>Registrar Pago - Factura #{invoice.invoiceNumber}</h2>
-                    <button onClick={onClose} className="close-btn">X</button>
+                    <div>
+                        <h2 id="ap-pago-titulo"><Receipt size={22} /> {pagando ? 'Registrar pago' : 'Pagos'} · {inv.invoiceNumber || inv.concept}</h2>
+                        <p className="modal-subtitle">{inv.creditorName} · vence {fechaCorta(inv.dueDate)}</p>
+                    </div>
+                    <button type="button" onClick={cerrar} className="close-btn ap-cerrar" aria-label="Cerrar">×</button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="modal-form">
+                <form onSubmit={confirmar} className="modal-form">
                     <div className="modal-body">
-                        <div style={{ marginBottom: '1.5rem', background: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                                <span style={{ color: '#64748b' }}>Total Factura:</span>
-                                <span style={{ fontWeight: 600 }}>${invoice.totalAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                                <span style={{ color: '#64748b' }}>Pagado Histórico:</span>
-                                <span style={{ fontWeight: 600, color: '#10b981' }}>${invoice.paidAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #cbd5e1', paddingTop: '0.5rem' }}>
-                                <span style={{ fontWeight: 600 }}>Saldo Pendiente General:</span>
-                                <span style={{ fontWeight: 700, color: '#f59e0b' }}>${maxAmount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
-                            </div>
+                        <div className="ap-resumen">
+                            <div><span>Total</span><strong>{pesos(inv.totalAmount)}</strong></div>
+                            <div><span>Pagado</span><strong className="ap-pagado">{pesos(inv.paidAmount)}</strong></div>
+                            <div><span>Saldo</span><strong className="ap-saldo">{pesos(inv.balance)}</strong></div>
                         </div>
 
-                        <div style={{ marginBottom: '1rem' }}>
-                            <h4 style={{ margin: '0 0 1rem 0' }}>Líneas de Pago</h4>
-                            {paymentLines.map((line, index) => (
-                                <div key={line.id} style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', alignItems: 'flex-start' }}>
-                                    <div style={{ flex: 3 }}>
-                                        <select
-                                            value={line.paymentMethod}
-                                            onChange={e => handleLineChange(line.id, 'paymentMethod', e.target.value)}
-                                            className="input-field"
-                                            style={{ margin: 0, fontSize: '1.05rem', padding: '0.75rem' }}
-                                        >
-                                            <option value="Efectivo">Efectivo</option>
-                                            <option value="Transferencia">Transferencia</option>
-                                            <option value="Cheque">Cheque</option>
-                                            <option value="Cuenta Corriente">Cuenta Corriente</option>
-                                            <option value="Nota de crédito contado">Nota de crédito contado ({ccPercent}%)</option>
-                                            <option value="Nota de crédito">Nota de crédito (Manual)</option>
-                                        </select>
+                        {pagando && (
+                            <section className="ap-seccion">
+                                <div className="ap-fila-campos">
+                                    <label className="ap-campo">
+                                        Fecha del pago
+                                        <input type="date" className="input-field ap-input-lg" value={fecha} max={hoyISO()} onChange={e => setFecha(e.target.value)} required />
+                                    </label>
+                                </div>
+
+                                <h3>Medios de pago</h3>
+                                {lineas.map(l => (
+                                    <div key={l.id} className="ap-linea">
+                                        {l.medio === NC_CONTADO ? (
+                                            <div className="ap-linea__nc">Nota de crédito contado ({pct}% de {pesos(inv.totalAmount)})</div>
+                                        ) : (
+                                            <select className="input-field ap-input-lg" value={l.medio} onChange={e => cambiar(l.id, 'medio', e.target.value)} aria-label="Medio de pago" required>
+                                                <option value="">Elegí el medio…</option>
+                                                {opcionesMedio.map(m => <option key={m} value={m}>{m}</option>)}
+                                                <option value={NC_MANUAL}>Nota de crédito (monto manual)</option>
+                                            </select>
+                                        )}
+                                        <MontoInput value={l.monto} onChange={v => cambiar(l.id, 'monto', v)} disabled={l.medio === NC_CONTADO} ariaLabel="Monto" />
+                                        {l.medio !== NC_CONTADO && (
+                                            <button type="button" className="btn btn-secondary" onClick={() => pagarSaldo(l.id)} title="Completar con lo que falta del saldo">Pagar saldo</button>
+                                        )}
+                                        <button type="button" className="btn ap-borrar" onClick={() => setLineas(ls => ls.filter(x => x.id !== l.id))}
+                                            aria-label="Quitar línea" title="Quitar línea" disabled={lineas.length === 1}>
+                                            <Trash2 size={20} />
+                                        </button>
                                     </div>
-                                    <div style={{ flex: 2, position: 'relative' }}>
-                                        <span style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#64748b', fontSize: '1.1rem' }}>$</span>
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            value={line.amount}
-                                            onChange={e => handleLineChange(line.id, 'amount', e.target.value)}
-                                            required
-                                            disabled={line.auto}
-                                            className="input-field"
-                                            style={{ paddingLeft: '2rem', margin: 0, backgroundColor: line.auto ? '#f1f5f9' : '#fff', fontSize: '1.2rem', fontWeight: 'bold', padding: '0.75rem 0.75rem 0.75rem 2rem' }}
-                                            placeholder="0.00"
-                                        />
-                                    </div>
-                                    {paymentLines.length > 1 && (
-                                        <button 
-                                            type="button" 
-                                            onClick={() => handleRemoveLine(line.id)}
-                                            style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '0.75rem' }}
-                                            title="Eliminar línea"
-                                        >
-                                            <Trash2 size={18} />
+                                ))}
+
+                                <div className="ap-botones">
+                                    <button type="button" className="btn btn-secondary btn-lg" onClick={() => setLineas(ls => [...ls, nuevaLinea('', null)])}>
+                                        <Plus size={18} /> Agregar medio de pago
+                                    </button>
+                                    {puedeNc && (
+                                        <button type="button" className="btn btn-secondary btn-lg ap-btn-nc" onClick={aplicarNc}>
+                                            Aplicar NC contado {pct}% ({pesos(montoNc)})
                                         </button>
                                     )}
+                                    {pct > 0 && inv.hasCashCreditNote && (
+                                        <span className="ap-nota">La NC contado ya se aplicó a esta factura.</span>
+                                    )}
                                 </div>
-                            ))}
-                            
-                            <button 
-                                type="button" 
-                                className="btn btn-sm btn-secondary" 
-                                onClick={handleAddLine}
-                                style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
-                            >
-                                <Plus size={16} /> Agregar Medio de Pago
-                            </button>
-                        </div>
 
-                        {sumLines > 0 && (
-                            <div style={{ background: sumLines === maxAmount ? '#d1fae5' : '#f8fafc', padding: '1rem', borderRadius: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem', border: '1px solid', borderColor: sumLines === maxAmount ? '#10b981' : '#cbd5e1', fontSize: '1.05rem' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <span>Suma a Abonar Hoy:</span>
-                                    <strong>${sumLines.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>
+                                <div className={`ap-cuenta ${Math.abs(queda) < 0.01 ? 'ap-cuenta--ok' : ''}`}>
+                                    <div><span>Se paga ahora</span><strong>{pesos(suma)}</strong></div>
+                                    <div><span>Queda debiendo</span><strong>{pesos(Math.max(0, queda))}</strong></div>
                                 </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', color: sumLines === maxAmount ? '#10b981' : '#ea580c' }}>
-                                    <span>Saldo que quedará pendiente de la factura:</span>
-                                    <span><strong>${Math.max(0, maxAmount - sumLines).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong></span>
-                                </div>
-                            </div>
+
+                                <label className="ap-campo">
+                                    Notas (opcional)
+                                    <textarea className="input-field ap-notas" rows={2} maxLength={300} value={notas} onChange={e => setNotas(e.target.value)} />
+                                    <small>{notas.length}/300</small>
+                                </label>
+                            </section>
                         )}
 
-                        <div className="form-group" style={{ marginTop: '1.5rem' }}>
-                            <label>Notas Globales (Opcional)</label>
-                            <textarea
-                                value={globalNotes}
-                                onChange={e => setGlobalNotes(e.target.value)}
-                                className="input-field"
-                                rows="2"
-                            />
-                        </div>
+                        {error && <div className="ap-error" role="alert"><AlertCircle size={18} /> {error}</div>}
+
+                        <section className="ap-seccion">
+                            <h3>Historial de pagos</h3>
+                            {pagos.length === 0 ? (
+                                <p className="ap-nota">Todavía no hay pagos.</p>
+                            ) : (
+                                <table className="data-table ap-historial">
+                                    <thead>
+                                        <tr><th>Fecha</th><th>Medio</th><th className="ap-num">Monto</th><th>Notas</th><th /></tr>
+                                    </thead>
+                                    <tbody>
+                                        {pagos.map(p => (
+                                            <tr key={p.id} className={p.voidedAt ? 'ap-anulado' : ''}>
+                                                <td>{fechaCorta(p.paymentDate)}</td>
+                                                <td>{p.paymentMethod}</td>
+                                                <td className="ap-num">{pesos(p.amount)}</td>
+                                                <td>{p.notes || '—'}</td>
+                                                <td className="ap-num">
+                                                    {p.voidedAt ? (
+                                                        <span className="status-badge">Anulado {p.voidedBy ? `por ${p.voidedBy}` : ''}</span>
+                                                    ) : esAdmin && (anulando === p.id ? (
+                                                        <span className="ap-botones">
+                                                            ¿Anular?
+                                                            <button type="button" className="btn btn-danger btn-sm" onClick={() => anular(p)}>Sí, anular</button>
+                                                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAnulando(null)}>No</button>
+                                                        </span>
+                                                    ) : (
+                                                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAnulando(p.id)}>
+                                                            <Ban size={14} /> Anular
+                                                        </button>
+                                                    ))}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            )}
+                        </section>
                     </div>
 
                     <div className="modal-footer">
-                        <button type="button" onClick={onClose} className="btn btn-secondary">Cancelar</button>
-                        <button 
-                            type="submit" 
-                            className="btn btn-primary" 
-                            disabled={loading || sumLines <= 0 || sumLines > maxAmount + 0.01}
-                            style={{ fontSize: '1.05rem', padding: '0.75rem 1.5rem' }}
-                        >
-                            {loading ? 'Procesando...' : 'Confirmar Pagos'}
-                        </button>
+                        <button type="button" onClick={cerrar} className="btn btn-secondary btn-lg">{pagando ? 'Cancelar' : 'Cerrar'}</button>
+                        {pagando && (
+                            <button type="submit" className="btn btn-primary btn-lg" disabled={guardando || suma <= 0}>
+                                {guardando ? 'Guardando…' : `Confirmar pago de ${pesos(suma)}`}
+                            </button>
+                        )}
                     </div>
                 </form>
             </div>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Plus, Edit, Trash2 } from 'lucide-react';
 import ConfirmationModal from '../components/ConfirmationModal';
+import OtherCreditorsTab from '../components/OtherCreditorsTab';
 import '../Products.css'; // Reuse styles
 
 
@@ -16,7 +17,7 @@ export default function EntitiesManagement() {
             </div>
 
             <div className="tabs-container">
-                {['Proveedores', 'Rubros', 'Cuentas', 'Autorizantes'].map(tab => (
+                {['Proveedores', 'Otros acreedores', 'Medios de pago', 'Rubros', 'Cuentas', 'Autorizantes'].map(tab => (
                     <button
                         key={tab}
                         onClick={() => setActiveTab(tab)}
@@ -28,6 +29,8 @@ export default function EntitiesManagement() {
             </div>
 
             {activeTab === 'Proveedores' && <SuppliersTab />}
+            {activeTab === 'Otros acreedores' && <OtherCreditorsTab />}
+            {activeTab === 'Medios de pago' && <GenericEntityTab type="PaymentMethod" title="Medios de pago" singular="Medio de pago" />}
             {activeTab === 'Rubros' && <GenericEntityTab type="Category" title="Rubros" />}
             {activeTab === 'Cuentas' && <GenericEntityTab type="Account" title="Cuentas" />}
             {activeTab === 'Autorizantes' && <GenericEntityTab type="Authorizer" title="Autorizantes" />}
@@ -262,7 +265,7 @@ function SuppliersTab() {
     );
 }
 
-function GenericEntityTab({ type, title }) {
+function GenericEntityTab({ type, title, singular = title.slice(0, -1) }) {
     const [entities, setEntities] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -350,7 +353,7 @@ function GenericEntityTab({ type, title }) {
                 isOpen={deleteModal.show}
                 onClose={() => setDeleteModal({ show: false, id: null })}
                 onConfirm={handleConfirmDelete}
-                title={`Eliminar ${title.slice(0, -1)}`} // Singularize vaguely
+                title={`Eliminar ${singular}`}
                 message="¿Está seguro de que desea eliminar este elemento?"
                 confirmText="Eliminar"
                 isDestructive={true}
@@ -358,7 +361,7 @@ function GenericEntityTab({ type, title }) {
             <div style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'flex-end' }}>
                 <button className="btn btn-primary" onClick={handleAdd}>
                     <Plus size={16} style={{ marginRight: '0.5rem' }} />
-                    Agregar {title.slice(0, -1)}
+                    Agregar {singular}
                 </button>
             </div>
 
@@ -401,7 +404,7 @@ function GenericEntityTab({ type, title }) {
                 <div className="modal-overlay">
                     <div className="modal-content">
                         <div className="modal-header">
-                            <h2>{editingEntity ? `Editar ${title.slice(0, -1)}` : `Agregar ${title.slice(0, -1)}`}</h2>
+                            <h2>{editingEntity ? `Editar ${singular}` : `Agregar ${singular}`}</h2>
                             <button onClick={() => setIsModalOpen(false)} className="close-btn">X</button>
                         </div>
                         <form onSubmit={handleSave} className="modal-form">

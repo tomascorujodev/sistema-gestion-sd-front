@@ -6,7 +6,10 @@ import ConfirmationModal from './ConfirmationModal';
 export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     // Initial state
     const initialState = {
+        tipo: 'Proveedor',
         supplierId: '',
+        otherCreditorId: '',
+        concept: '',
         invoiceNumber: '',
         entryDate: new Date().toISOString().split('T')[0],
         dueDate: '',
@@ -16,6 +19,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
 
     const [formData, setFormData] = useState(initialState);
     const [suppliers, setSuppliers] = useState([]);
+    const [acreedores, setAcreedores] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [successModal, setSuccessModal] = useState(false);
@@ -26,31 +30,40 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
 
     const fetchSuppliers = async () => {
         try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/suppliers`);
+            const [response, otros] = await Promise.all([
+                axios.get(`${import.meta.env.VITE_API_URL}/api/suppliers`),
+                axios.get(`${import.meta.env.VITE_API_URL}/api/othercreditors`),
+            ]);
             setSuppliers(response.data);
+            setAcreedores(otros.data.filter(a => a.isActive));
         } catch (err) {
             console.error('Error fetching suppliers:', err);
             setError('Error al cargar proveedores');
         }
     };
 
+    const esProveedor = formData.tipo === 'Proveedor';
+
     const handleSupplierChange = (e) => {
-        const supplierId = e.target.value;
-        const supplier = suppliers.find(s => s.id === parseInt(supplierId));
+        const id = e.target.value;
+        const lista = esProveedor ? suppliers : acreedores;
+        const elegido = lista.find(s => s.id === parseInt(id));
 
         let dueDate = formData.dueDate;
-        if (supplier && formData.entryDate) {
+        if (elegido && formData.entryDate) {
             const entry = new Date(formData.entryDate);
-            entry.setDate(entry.getDate() + (supplier.paymentDueDays || 0));
+            entry.setDate(entry.getDate() + (elegido.paymentDueDays || 0));
             dueDate = entry.toISOString().split('T')[0];
         }
 
         setFormData({
             ...formData,
-            supplierId,
+            [esProveedor ? 'supplierId' : 'otherCreditorId']: id,
             dueDate
         });
     };
+
+    const cambiarTipo = (tipo) => setFormData({ ...formData, tipo, supplierId: '', otherCreditorId: '', hasShortages: false });
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -58,9 +71,12 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
         setError('');
 
         try {
+            const { tipo: _tipo, ...datos } = formData;
             const payload = {
-                ...formData,
-                supplierId: parseInt(formData.supplierId),
+                ...datos,
+                supplierId: esProveedor ? parseInt(formData.supplierId) : null,
+                otherCreditorId: esProveedor ? null : parseInt(formData.otherCreditorId),
+                concept: formData.concept.trim() || null,
                 totalAmount: parseFloat(formData.totalAmount),
                 paidAmount: 0,
                 status: 'Pendiente',
@@ -85,7 +101,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
 
         } catch (err) {
             console.error('Error uploading invoice:', err);
-            setError('Error al cargar la factura. Verifique los datos.');
+            setError(typeof err.response?.data === 'string' ? err.response.data : 'Error al cargar la factura. Verifique los datos.');
             setLoading(false);
         }
     };
@@ -104,6 +120,15 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
             />
             <h2 style={{ marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: 600, color: '#1e293b' }}>Carga de Facturas</h2>
 
+            <div className="tabs-container" style={{ marginBottom: '1.5rem' }} role="radiogroup" aria-label="Tipo de acreedor">
+                {['Proveedor', 'Otro acreedor'].map(t => (
+                    <button key={t} type="button" role="radio" aria-checked={formData.tipo === t}
+                        className={`tab-button ${formData.tipo === t ? 'active' : ''}`} onClick={() => cambiarTipo(t)}>
+                        {t === 'Proveedor' ? 'Factura de proveedor' : 'Pago a otro acreedor'}
+                    </button>
+                ))}
+            </div>
+
             {error && (
                 <div style={{ padding: '1rem', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '0.5rem', color: '#991b1b', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <AlertCircle size={20} />
@@ -114,28 +139,28 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
             <form onSubmit={handleSubmit} className="invoice-form responsive-form-grid">
                 <div className="form-grid-container">
                     <div className="form-group">
-                        <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500, color: '#334155' }}>Proveedor</label>
+                        <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500, color: '#334155' }}>{esProveedor ? 'Proveedor' : 'Acreedor'}</label>
                         <select
-                            value={formData.supplierId}
+                            value={esProveedor ? formData.supplierId : formData.otherCreditorId}
                             onChange={handleSupplierChange}
                             required
                             className="input-field"
                             style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
                         >
-                            <option value="">Seleccione Proveedor</option>
-                            {suppliers.map(s => (
+                            <option value="">{esProveedor ? 'Seleccione Proveedor' : 'Seleccione Acreedor'}</option>
+                            {(esProveedor ? suppliers : acreedores).map(s => (
                                 <option key={s.id} value={s.id}>{s.name}</option>
                             ))}
                         </select>
                     </div>
 
                     <div className="form-group">
-                        <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500, color: '#334155' }}>Nro. Factura</label>
+                        <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500, color: '#334155' }}>{esProveedor ? 'Nro. Factura' : 'Nro. Comprobante (opcional)'}</label>
                         <input
                             type="text"
                             value={formData.invoiceNumber}
                             onChange={e => setFormData({ ...formData, invoiceNumber: e.target.value })}
-                            required
+                            required={esProveedor}
                             className="input-field"
                             style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
                         />
@@ -180,8 +205,23 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                             />
                         </div>
                     </div>
+
+                    <div className="form-group">
+                        <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500, color: '#334155' }}>{esProveedor ? 'Concepto (opcional)' : 'Concepto'}</label>
+                        <input
+                            type="text"
+                            value={formData.concept}
+                            onChange={e => setFormData({ ...formData, concept: e.target.value })}
+                            required={!esProveedor}
+                            maxLength={200}
+                            placeholder={esProveedor ? '' : 'Ej.: Alquiler diciembre'}
+                            className="input-field"
+                            style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                        />
+                    </div>
                 </div>
 
+                {esProveedor && (
                 <div className="form-group" style={{ marginBottom: '1.5rem' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 500, color: '#334155' }}>
                         <input
@@ -196,6 +236,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                         Si marca esta opción, se abrirá el formulario de faltantes al guardar la factura.
                     </p>
                 </div>
+                )}
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <button

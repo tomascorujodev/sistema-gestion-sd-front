@@ -538,6 +538,17 @@ button, input, select, textarea {
   overflow-x: auto;
 }
 
+/* Tablas anchas: se arrastran con el mouse para desplazarlas (ver dragScroll.js). */
+.drag-scroll {
+  cursor: grab;
+}
+
+.drag-scroll--activo,
+.drag-scroll--activo * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
 .table-toolbar {
   display: flex;
   flex-wrap: wrap;

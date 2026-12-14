@@ -32,11 +32,39 @@ export default function ColumnFilter({ label, kind, value, options = [], onApply
     const activo = filtroActivo(kind, value);
     const ordenado = sort?.key === sortKey ? sort.dir : null;
 
+    // El panel es fixed (para que no lo recorte la tabla) y sigue al embudo: se
+    // recalcula con cada scroll de la página o de la tabla y al cambiar el tamaño.
+    // Si no entra abajo se abre hacia arriba; si el embudo sale de la vista, se cierra.
     useLayoutEffect(() => {
-        if (!abierto || !boton.current) return;
-        const r = boton.current.getBoundingClientRect();
-        const ancho = 300;
-        setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - ancho - 8)) });
+        if (!abierto) return;
+        let cuadro = 0;
+        const ubicar = () => {
+            cuadro = 0;
+            if (!boton.current) return;
+            const r = boton.current.getBoundingClientRect();
+            if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
+                setAbierto(false);
+                return;
+            }
+            const ancho = panel.current?.offsetWidth || 300;
+            const alto = panel.current?.offsetHeight || 0;
+            const abajo = r.bottom + 4;
+            const arriba = r.top - 4 - alto;
+            const top = abajo + alto > window.innerHeight - 8 && arriba >= 8 ? arriba : abajo;
+            setPos({ top, left: Math.max(8, Math.min(r.left, window.innerWidth - ancho - 8)) });
+        };
+        const pedir = (e) => {
+            if (e?.type === 'scroll' && panel.current?.contains(e.target)) return; // scroll de la lista del panel
+            if (!cuadro) cuadro = requestAnimationFrame(ubicar);
+        };
+        ubicar();
+        window.addEventListener('scroll', pedir, true);
+        window.addEventListener('resize', pedir);
+        return () => {
+            window.removeEventListener('scroll', pedir, true);
+            window.removeEventListener('resize', pedir);
+            if (cuadro) cancelAnimationFrame(cuadro);
+        };
     }, [abierto]);
 
     useEffect(() => {
@@ -45,14 +73,11 @@ export default function ColumnFilter({ label, kind, value, options = [], onApply
             if (!panel.current?.contains(e.target) && !boton.current?.contains(e.target)) setAbierto(false);
         };
         const tecla = (e) => { if (e.key === 'Escape') setAbierto(false); };
-        const cerrar = () => setAbierto(false);
         document.addEventListener('mousedown', fuera);
         document.addEventListener('keydown', tecla);
-        window.addEventListener('resize', cerrar);
         return () => {
             document.removeEventListener('mousedown', fuera);
             document.removeEventListener('keydown', tecla);
-            window.removeEventListener('resize', cerrar);
         };
     }, [abierto]);
 

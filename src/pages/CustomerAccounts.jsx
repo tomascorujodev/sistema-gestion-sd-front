@@ -200,8 +200,9 @@ function Tarjeta({ titulo, valor, detalle, tono }) {
 }
 
 /** Detalle de una cuenta: resumen, deuda abierta y movimientos. Figma: "… · Cuenta corriente · Detalle". */
-export function CustomerAccountDetail() {
-    const { id } = useParams();
+export function CustomerAccountDetail({ customerId, embebido = false }) {
+    const params = useParams();
+    const id = customerId ?? params.id;
     const [d, setD] = useState(null);
     const [error, setError] = useState('');
     const [filtro, setFiltro] = useState('todos');
@@ -235,6 +236,7 @@ export function CustomerAccountDetail() {
     const listo = () => { setModal(null); cargar(); };
 
     if (!d) {
+        if (embebido) return error ? <div className="notice notice--danger" role="alert">{error}</div> : <p className="fact-muted">Cargando…</p>;
         return (
             <div className="container fact">
                 <PageHeader breadcrumb={[{ label: 'Cuentas corrientes', to: '/facturacion/cuentas' }, { label: '…' }]} title="Cuenta corriente" />
@@ -256,20 +258,27 @@ export function CustomerAccountDetail() {
     const diasDe = (iso) => Math.floor((ahora - new Date(iso).getTime()) / 86400000);
     const masVieja = d.abierto[0];
 
+    const acciones = (
+        <div className="fact-actions">
+            <button className="btn btn-secondary" onClick={() => setModal({ tipo: 'editar' })}>{existe ? 'Editar cuenta' : 'Habilitar cuenta'}</button>
+            <button className="btn btn-secondary" disabled={!existe} onClick={() => setModal({ tipo: 'movimiento' })}>Saldo inicial / ajuste</button>
+            <button className="btn btn-primary" disabled={c.saldo <= 0} onClick={() => setModal({ tipo: 'cobrar' })}>Cobrar</button>
+        </div>
+    );
+    const estadoCuenta = `${!existe ? 'Sin cuenta corriente' : c.habilitada ? 'Cuenta habilitada' : 'Cuenta deshabilitada'}${c.notas ? ` · ${c.notas}` : ''}`;
+
     return (
-        <div className="container fact">
-            <PageHeader
-                breadcrumb={[{ label: 'Cuentas corrientes', to: '/facturacion/cuentas' }, { label: c.nombre || `Cliente #${c.customerId}` }]}
-                title={c.nombre || `Cliente #${c.customerId}`}
-                subtitle={`${documento(c)} · ${!existe ? 'sin cuenta corriente' : c.habilitada ? 'cuenta habilitada' : 'cuenta deshabilitada'}${c.notas ? ` · ${c.notas}` : ''}`}
-                actions={
-                    <div className="fact-actions">
-                        <button className="btn btn-secondary" onClick={() => setModal({ tipo: 'editar' })}>{existe ? 'Editar cuenta' : 'Habilitar cuenta'}</button>
-                        <button className="btn btn-secondary" disabled={!existe} onClick={() => setModal({ tipo: 'movimiento' })}>Saldo inicial / ajuste</button>
-                        <button className="btn btn-primary" disabled={c.saldo <= 0} onClick={() => setModal({ tipo: 'cobrar' })}>Cobrar</button>
-                    </div>
-                }
-            />
+        <div className={embebido ? 'fact' : 'container fact'}>
+            {embebido ? (
+                <div className="ventas-barra"><span className="fact-muted">{estadoCuenta}</span>{acciones}</div>
+            ) : (
+                <PageHeader
+                    breadcrumb={[{ label: 'Cuentas corrientes', to: '/facturacion/cuentas' }, { label: c.nombre || `Cliente #${c.customerId}` }]}
+                    title={c.nombre || `Cliente #${c.customerId}`}
+                    subtitle={`${documento(c)} · ${estadoCuenta.charAt(0).toLowerCase()}${estadoCuenta.slice(1)}`}
+                    actions={acciones}
+                />
+            )}
             {error && <div className="notice notice--danger" role="alert">{error}</div>}
 
             <div className="fact-stats fact-stats--4">

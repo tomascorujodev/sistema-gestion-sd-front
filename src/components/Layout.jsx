@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import {
     LayoutDashboard, Package, ShoppingCart, FileText, Users, LogOut, Tag, DollarSign,
     ChevronDown, Menu, X, CalendarClock, Building2, Globe, Wrench, Store,
-    PanelLeftClose, PanelLeftOpen, TimerOff, Play, Gift, Receipt
+    PanelLeftClose, PanelLeftOpen, TimerOff, Play, Gift, Receipt, ReceiptText
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import ConfirmationModal from './ConfirmationModal';
@@ -177,6 +177,11 @@ export default function Layout() {
             { to: '/fidelizacion/configuracion', label: 'Configuración' }
         ] : [])
     ];
+    const ventasItems = [
+        { to: '/ventas', label: 'Ventas' },
+        { to: '/comprobantes', label: 'Comprobantes' },
+        { to: '/fidelizacion/clientes', label: 'Clientes' }
+    ];
     const facturacionItems = [
         { to: '/facturacion/cajas', label: 'Cajas' },
         { to: '/facturacion/datos-fiscales', label: 'Datos fiscales' },
@@ -194,6 +199,7 @@ export default function Layout() {
     const [isCajaOpen, setIsCajaOpen] = useState(() => cajaItems.some(i => i.to === pathname));
     const [isFacturacionOpen, setIsFacturacionOpen] = useState(() => facturacionItems.some(i => i.to === pathname));
     const [isFidelizacionOpen, setIsFidelizacionOpen] = useState(() => fidelizacionItems.some(i => i.to === pathname));
+    const [isVentasOpen, setIsVentasOpen] = useState(() => ['/ventas', '/comprobantes', '/clientes'].some(p => pathname.startsWith(p)));
 
     const handleConfirmEndShift = async () => {
         setLastEmployee(employee);
@@ -361,6 +367,16 @@ export default function Layout() {
                         <NavItem to="/cash-register" icon={DollarSign} label="Cierre de Caja" active={pathname === '/cash-register'} collapsed={collapsed} />
                     )}
                     <NavItem to="/customer-orders" icon={Package} label="Pedidos Clientes" active={pathname === '/customer-orders'} collapsed={collapsed} />
+                    <NavGroup
+                        icon={ReceiptText}
+                        label="Ventas"
+                        items={ventasItems}
+                        pathname={pathname}
+                        collapsed={collapsed}
+                        open={isVentasOpen}
+                        onToggle={() => setIsVentasOpen(!isVentasOpen)}
+                        onCollapsedClick={() => navigate('/ventas')}
+                    />
                     <NavGroup
                         icon={Gift}
                         label="Fidelización"

@@ -41,6 +41,10 @@ import FiscalBranches from './pages/FiscalBranches';
 import CounterDiscounts from './pages/CounterDiscounts';
 import CustomerAccounts, { CustomerAccountDetail } from './pages/CustomerAccounts';
 import ImportarPosberry from './pages/ImportarPosberry';
+import Sales from './pages/Sales';
+import SaleDetail from './pages/SaleDetail';
+import Invoices from './pages/Invoices';
+import CustomerProfile from './pages/CustomerProfile';
 
 function App() {
   return (
@@ -70,6 +74,11 @@ function App() {
               <Route path="/fidelizacion/clientes" element={<LoyaltyCustomers />} />
               <Route path="/fidelizacion/movimientos" element={<LoyaltyMovements />} />
               <Route path="/fidelizacion/canjes" element={<LoyaltyRedemptions />} />
+              <Route path="/ventas" element={<Sales />} />
+              <Route path="/ventas/:id" element={<SaleDetail />} />
+              <Route path="/ventas/comprobante/:id" element={<SaleDetail porComprobante />} />
+              <Route path="/comprobantes" element={<Invoices />} />
+              <Route path="/clientes/:id" element={<CustomerProfile />} />
             </Route>
           </Route>
 

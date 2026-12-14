@@ -7,6 +7,7 @@ import Pagination from '../components/Pagination';
 import LoyaltyCustomerModal from '../components/LoyaltyCustomerModal';
 import { LOYALTY_API, puntos, formatearDni } from '../loyalty';
 import '../Loyalty.css';
+import '../Facturacion.css';
 
 function estadoEmail(c) {
     if (!c.email) return <span className="badge badge--danger">Sin email</span>;
@@ -84,7 +85,7 @@ export default function LoyaltyCustomers() {
                         {datos.items.map(c => (
                             <tr key={c.id}>
                                 <td className="cell-main">
-                                    {c.firstName} {c.lastName}
+                                    <Link to={`/clientes/${c.id}`} className="fact-link">{c.firstName} {c.lastName}</Link>
                                     <div className="loyalty-muted">{c.email ?? 'Sin email'}</div>
                                 </td>
                                 <td data-label="DNI">{formatearDni(c.dni)}</td>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Copy, Check, ClipboardList, PenTool, MessageSquare, Clock, User, Calendar, DollarSign, AlertCircle, Package } from 'lucide-react';
+import { diaLocal, hoy } from '../fechas';
 
 export default function ShiftReportModal({ isOpen, onClose, shift, employee }) {
     const [reportText, setReportText] = useState('');
@@ -52,8 +53,8 @@ export default function ShiftReportModal({ isOpen, onClose, shift, employee }) {
             // 2. Fetch Cash Register Data
             const registerRes = await axios.get(`${import.meta.env.VITE_API_URL}/api/cashregister`);
             const registers = Array.isArray(registerRes.data) ? registerRes.data : (registerRes.data.items || []);
-            const today = new Date().toISOString().split('T')[0];
-            const register = registers.find(r => r.date.startsWith(today));
+            const today = hoy();
+            const register = registers.find(r => diaLocal(r.date) === today);
             setCashRegisterData(register);
 
             // Auto-populate Total Sales if register exists

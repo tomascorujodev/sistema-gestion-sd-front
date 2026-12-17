@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Save, AlertCircle } from 'lucide-react';
 import ConfirmationModal from './ConfirmationModal';
+import { hoy, sumarDias } from '../fechas';
 
 export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     // Initial state
@@ -11,7 +12,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
         otherCreditorId: '',
         concept: '',
         invoiceNumber: '',
-        entryDate: new Date().toISOString().split('T')[0],
+        entryDate: hoy(),
         dueDate: '',
         totalAmount: '',
         hasShortages: false
@@ -51,9 +52,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
 
         let dueDate = formData.dueDate;
         if (elegido && formData.entryDate) {
-            const entry = new Date(formData.entryDate);
-            entry.setDate(entry.getDate() + (elegido.paymentDueDays || 0));
-            dueDate = entry.toISOString().split('T')[0];
+            dueDate = sumarDias(formData.entryDate, elegido.paymentDueDays || 0);
         }
 
         setFormData({

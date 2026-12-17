@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import { AlertCircle, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Plus, Save, ScanText, Search, Trash2, Upload } from 'lucide-react';
+import LectorComprobante from './LectorComprobante';
+import { aFormulario, leerComprobante, mensajeLectura } from '../lectorComprobantes';
 import ConfirmationModal from './ConfirmationModal';
 import MontoInput from './MontoInput';
 import { API, mensajeDeError } from '../facturacion';
@@ -17,7 +19,7 @@ const TIPOS = [
 ];
 
 let siguienteClave = 1;
-const renglonVacio = () => ({ clave: siguienteClave++, codigo: '', descripcion: '', producto: null, cantidad: '', costo: null });
+const renglonVacio = () => ({ clave: siguienteClave++, codigo: '', descripcion: '', producto: null, cantidad: '', costo: null, leido: false, dudoso: false, reconocido: false });
 
 const estadoInicial = () => ({
     tipo: 'FacturaA',
@@ -36,6 +38,21 @@ const estadoInicial = () => ({
 
 const soloDigitos = (s) => String(s ?? '').replace(/\D/g, '');
 
+// Campo del formulario → clave de "dudoso" que manda la API.
+const CLAVE_DUDOSO = { tipo: 'tipo', cuit: 'cuit', supplierId: 'proveedor', puntoVenta: 'numero', numero: 'numero', fecha: 'fecha', total: 'total' };
+const TIPO_TEXTO = { FacturaA: 'Factura A', FacturaB: 'Factura B', FacturaC: 'Factura C', Remito: 'Remito' };
+const lecturaInicial = { estado: 'inicio', nombre: '', dudosos: [], avisos: [], titulo: '', proveedor: '' };
+
+/** Etiqueta de un campo, con "Revisar" si la lectura lo dejó dudoso. */
+function Etiqueta({ texto, dudoso }) {
+    return (
+        <span className="compra-etiqueta">
+            {texto}
+            {dudoso && <span className="compra-revisar"><AlertTriangle size={12} /> Revisar</span>}
+        </span>
+    );
+}
+
 /**
  * Carga de una compra con productos: factura (genera deuda en Acreedores) o
  * remito (solo stock). Suma stock y actualiza el último costo de cada producto.
@@ -52,6 +69,9 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
     const [aviso, setAviso] = useState('');
     const [guardando, setGuardando] = useState(false);
     const [listo, setListo] = useState(null);
+    const [lectura, setLectura] = useState(lecturaInicial);
+    const [revisados, setRevisados] = useState(() => new Set());
+    const cancelarLectura = useRef(null);
     // Un Operator recibe en su sucursal; un Admin elige (no se comparte con la sucursal de puntos).
     const { propia, sucursales } = useSucursalOperando();
     const [elegida, setElegida] = useState('');
@@ -77,9 +97,76 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
     }, [f.supplierId, esRemito]);
     const remitos = !esRemito && remitosDe.proveedor === f.supplierId ? remitosDe.lista : [];
 
-    const cambiar = (campo, valor) => setF((x) => ({ ...x, [campo]: valor }));
+    const revisar = (campo) => { const k = CLAVE_DUDOSO[campo]; if (k) setRevisados((r) => (r.has(k) ? r : new Set(r).add(k))); };
+    const cambiar = (campo, valor) => { revisar(campo); setF((x) => ({ ...x, [campo]: valor })); };
+    const dudoso = (campo) => lectura.estado === 'leido' && lectura.dudosos.includes(CLAVE_DUDOSO[campo]) && !revisados.has(CLAVE_DUDOSO[campo]);
+
+    // ---------- lectura por foto ----------
+    const vacio = (v) => v === '' || v === null || v === undefined;
+
+    /** Completa con lo leído solo lo que está vacío: no pisa lo que ya se escribió. */
+    const aplicarLectura = (b) => {
+        const d = aFormulario(b, proveedores, sumarDias);
+        setF((x) => {
+            const usadosAntes = x.renglones.filter((r) => r.producto || r.cantidad || r.costo);
+            const leidos = d.renglones.map((r) => ({ ...renglonVacio(), ...r, leido: true }));
+            const fechaSinTocar = x.fecha === hoy();
+            return {
+                ...x,
+                tipo: d.tipo || x.tipo,
+                supplierId: vacio(x.supplierId) ? d.supplierId : x.supplierId,
+                cuit: vacio(x.cuit) ? d.cuit : x.cuit,
+                puntoVenta: vacio(x.puntoVenta) ? d.puntoVenta : x.puntoVenta,
+                numero: vacio(x.numero) ? d.numero : x.numero,
+                fecha: fechaSinTocar && d.fecha ? d.fecha : x.fecha,
+                vencimiento: vacio(x.vencimiento) ? d.vencimiento : x.vencimiento,
+                cae: vacio(x.cae) ? d.cae : x.cae,
+                total: vacio(x.total) ? d.total : x.total,
+                remitoId: '',
+                renglones: [...usadosAntes, ...leidos].length ? [...usadosAntes, ...leidos] : [renglonVacio()],
+            };
+        });
+    };
+
+    const leerArchivo = async (archivo) => {
+        const control = new AbortController();
+        cancelarLectura.current = control;
+        setError('');
+        setLectura({ ...lecturaInicial, estado: 'leyendo', nombre: archivo.name && archivo.name !== 'foto.jpg' ? archivo.name : '' });
+        try {
+            const b = await leerComprobante(archivo, control.signal);
+            aplicarLectura(b);
+            setRevisados(new Set());
+            const comprobante = b.pointOfSale && b.number
+                ? `${TIPO_TEXTO[b.documentType] || 'Comprobante'} ${String(b.pointOfSale).padStart(4, '0')}-${String(b.number).padStart(8, '0')}`
+                : (TIPO_TEXTO[b.documentType] || 'el comprobante');
+            setLectura({
+                estado: 'leido', nombre: '', dudosos: b.doubtful || [], avisos: b.warnings || [],
+                titulo: `Leímos ${b.pointOfSale && b.number ? 'la ' : ''}${comprobante}${b.supplierName ? ` de ${b.supplierName}` : ''}`,
+                proveedor: b.supplierMatch === 'cuit' ? 'Proveedor encontrado por CUIT.' : b.supplierMatch === 'nombre' ? 'Proveedor reconocido por el nombre: confirmalo.' : '',
+            });
+        } catch (err) {
+            const m = mensajeLectura(err);
+            setLectura(lecturaInicial);
+            if (m) setError(m);
+        } finally {
+            cancelarLectura.current = null;
+        }
+    };
+
+    const descartarLectura = () => {
+        cancelarLectura.current?.abort();
+        setLectura(lecturaInicial);
+        setRevisados(new Set());
+        setF(estadoInicial());
+        setAviso('');
+    };
+
+    // Al salir de la pantalla, se corta una lectura en curso.
+    useEffect(() => () => cancelarLectura.current?.abort(), []);
 
     const elegirProveedor = (id) => {
+        revisar('supplierId');
         const p = proveedores.find((x) => x.id === Number(id));
         setF((x) => ({
             ...x, supplierId: id, remitoId: '',
@@ -100,7 +187,7 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
         }
     };
 
-    const cambiarFecha = (fecha) => setF((x) => ({
+    const cambiarFecha = (fecha) => revisar('fecha') || setF((x) => ({
         ...x, fecha,
         vencimiento: proveedor && fecha ? sumarDias(fecha, proveedor.paymentDueDays || 0) : x.vencimiento,
     }));
@@ -184,6 +271,8 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
             });
             setListo(data);
             setF(estadoInicial());
+            setLectura(lecturaInicial);
+            setRevisados(new Set());
             setAviso('');
             onSuccess?.();
         } catch (err) {
@@ -210,11 +299,40 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
 
             {error && <div className="compra-alerta compra-alerta--error" role="alert"><AlertCircle size={18} /> {error}</div>}
 
+            {lectura.estado === 'leido' ? (
+                <div className="lector-resultado" role="status">
+                    <ScanText size={22} />
+                    <div className="lector-textos">
+                        <strong>{lectura.titulo}</strong>
+                        <span>{lectura.proveedor} Revisá los campos marcados en amarillo antes de guardar.</span>
+                        {lectura.avisos.length > 0 && <ul>{lectura.avisos.map((a) => <li key={a}>{a}</li>)}</ul>}
+                    </div>
+                    <div className="lector-resultado__acciones">
+                        <button type="button" className="btn btn-secondary" onClick={descartarLectura}><Upload size={16} /> Leer otra</button>
+                        <button type="button" className="btn btn-secondary" onClick={descartarLectura}>Descartar lectura</button>
+                    </div>
+                </div>
+            ) : (
+                <>
+                    <LectorComprobante
+                        leyendo={lectura.estado === 'leyendo'}
+                        nombre={lectura.nombre}
+                        onArchivo={leerArchivo}
+                        onCancelar={() => cancelarLectura.current?.abort()}
+                        onError={setError}
+                    />
+                    {lectura.estado === 'inicio' && <div className="compra-separador"><span>o cargala a mano</span></div>}
+                </>
+            )}
+
+            <fieldset className={`compra-formulario ${lectura.estado === 'leyendo' ? 'is-atenuado' : ''}`} disabled={lectura.estado === 'leyendo'}>
+
+            {dudoso('tipo') && <Etiqueta texto="Tipo de comprobante" dudoso />}
             <div className="compra-tipos" role="radiogroup" aria-label="Tipo de comprobante">
                 {TIPOS.map((t) => (
                     <button key={t.id} type="button" role="radio" aria-checked={f.tipo === t.id}
                         className={`compra-chip ${f.tipo === t.id ? 'is-active' : ''}`}
-                        onClick={() => setF((x) => ({ ...x, tipo: t.id, remitoId: t.id === 'Remito' ? '' : x.remitoId }))}>
+                        onClick={() => { revisar('tipo'); setF((x) => ({ ...x, tipo: t.id, remitoId: t.id === 'Remito' ? '' : x.remitoId })); }}>
                         {t.label}
                     </button>
                 ))}
@@ -225,31 +343,31 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
             </p>
 
             <div className="compra-grid">
-                <label className="compra-campo">
-                    <span>CUIT del proveedor</span>
+                <label className={`compra-campo ${dudoso('cuit') ? 'is-dudoso' : ''}`}>
+                    <Etiqueta texto="CUIT del proveedor" dudoso={dudoso('cuit')} />
                     <input className="input-field" inputMode="numeric" value={f.cuit} placeholder="30-12345678-9"
                         onChange={(e) => cambiar('cuit', e.target.value)} onBlur={buscarPorCuit}
                         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarPorCuit(); } }} />
                 </label>
-                <label className="compra-campo compra-campo--ancho">
-                    <span>Proveedor</span>
+                <label className={`compra-campo compra-campo--ancho ${dudoso('supplierId') ? 'is-dudoso' : ''}`}>
+                    <Etiqueta texto="Proveedor" dudoso={dudoso('supplierId')} />
                     <select className="input-field" value={f.supplierId} onChange={(e) => elegirProveedor(e.target.value)} required>
                         <option value="">Elegir proveedor…</option>
                         {proveedores.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                 </label>
-                <label className="compra-campo">
-                    <span>Punto de venta</span>
+                <label className={`compra-campo ${dudoso('puntoVenta') ? 'is-dudoso' : ''}`}>
+                    <Etiqueta texto="Punto de venta" dudoso={dudoso('puntoVenta')} />
                     <input className="input-field" inputMode="numeric" maxLength={5} value={f.puntoVenta} placeholder="0002"
                         onChange={(e) => cambiar('puntoVenta', soloDigitos(e.target.value))} required />
                 </label>
-                <label className="compra-campo">
-                    <span>Número</span>
+                <label className={`compra-campo ${dudoso('numero') ? 'is-dudoso' : ''}`}>
+                    <Etiqueta texto="Número" dudoso={dudoso('numero')} />
                     <input className="input-field" inputMode="numeric" maxLength={8} value={f.numero} placeholder="00043938"
                         onChange={(e) => cambiar('numero', soloDigitos(e.target.value))} required />
                 </label>
-                <label className="compra-campo">
-                    <span>Fecha</span>
+                <label className={`compra-campo ${dudoso('fecha') ? 'is-dudoso' : ''}`}>
+                    <Etiqueta texto="Fecha" dudoso={dudoso('fecha')} />
                     <input className="input-field" type="date" value={f.fecha} onChange={(e) => cambiarFecha(e.target.value)} required />
                 </label>
                 {!esRemito && (
@@ -297,12 +415,13 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
                     <span />
                 </div>
                 {f.renglones.map((r) => (
-                    <div className="compra-item" role="row" key={r.clave}>
+                    <div className={`compra-item ${r.leido && !r.producto ? 'is-sin-producto' : ''}`} role="row" key={r.clave}>
                         <input className="input-field" aria-label="Código del proveedor" value={r.codigo} placeholder="Código"
                             onChange={(e) => cambiarRenglon(r.clave, { codigo: e.target.value })}
                             onBlur={(e) => { if (!r.producto) resolverCodigo(r.clave, e.target.value); }} />
-                        <BuscadorProducto valor={r.producto} descripcion={r.descripcion} onElegir={(p) => cambiarRenglon(r.clave, { producto: p })} />
-                        <input className="input-field" aria-label="Cantidad" inputMode="numeric" value={r.cantidad} placeholder="Cantidad"
+                        <BuscadorProducto valor={r.producto} descripcion={r.descripcion} reconocido={r.reconocido} faltante={r.leido && !r.producto}
+                            onElegir={(p) => cambiarRenglon(r.clave, { producto: p, reconocido: false })} />
+                        <input className={`input-field ${r.leido && r.dudoso && !(Number(r.cantidad) > 0) ? 'is-dudoso' : ''}`} aria-label="Cantidad" inputMode="numeric" value={r.cantidad} placeholder="Cantidad"
                             onChange={(e) => cambiarRenglon(r.clave, { cantidad: soloDigitos(e.target.value) })} />
                         <MontoInput value={r.costo} onChange={(v) => cambiarRenglon(r.clave, { costo: v })} ariaLabel="Costo unitario" />
                         <span className="compra-item__subtotal">{pesos((Number(r.cantidad) || 0) * (r.costo || 0))}</span>
@@ -318,8 +437,8 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
                     <input className="input-field" inputMode="decimal" value={f.bonificacion} placeholder="0"
                         onChange={(e) => cambiar('bonificacion', e.target.value.replace(/[^\d.,]/g, ''))} />
                 </label>
-                <label className="compra-campo">
-                    <span>{esRemito ? 'Total impreso (opcional)' : 'Total de la factura'}</span>
+                <label className={`compra-campo ${dudoso('total') ? 'is-dudoso' : ''}`}>
+                    <Etiqueta texto={esRemito ? 'Total impreso (opcional)' : 'Total de la factura'} dudoso={dudoso('total')} />
                     <MontoInput value={f.total} onChange={(v) => cambiar('total', v)} ariaLabel="Total impreso" />
                 </label>
                 <div className="compra-resumen">
@@ -331,6 +450,7 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
                 </div>
             </div>
             <p className="compra-nota">El costo que queda en cada producto es el unitario menos la bonificación general.</p>
+            </fieldset>
 
             <div className="compra-acciones">
                 <button type="submit" className="btn btn-primary" disabled={guardando}>
@@ -342,7 +462,7 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
 }
 
 /** Buscador de producto por nombre o SKU para un renglón. */
-function BuscadorProducto({ valor, descripcion, onElegir }) {
+function BuscadorProducto({ valor, descripcion, reconocido, faltante, onElegir }) {
     const [texto, setTexto] = useState('');
     const [resultado, setResultado] = useState({ texto: '', lista: [] });
     const [abierto, setAbierto] = useState(false);
@@ -373,15 +493,19 @@ function BuscadorProducto({ valor, descripcion, onElegir }) {
     if (valor && !abierto) {
         return (
             <button type="button" className="compra-producto" onClick={() => { setAbierto(true); setTexto(''); }} title="Cambiar producto">
-                <span>{valor.name}</span><small>{valor.sku}{descripcion ? ` · "${descripcion}"` : ''}</small>
+                <span className="compra-producto__nombre">
+                    {valor.name}
+                    {reconocido && <span className="compra-reconocido"><CheckCircle2 size={12} /> Reconocido</span>}
+                </span>
+                <small>{valor.sku}{descripcion ? ` · "${descripcion}"` : ''}</small>
             </button>
         );
     }
     return (
-        <div className="compra-buscador" ref={caja}>
+        <div className={`compra-buscador ${faltante ? 'is-faltante' : ''}`} ref={caja}>
             <Search size={15} className="compra-buscador__lupa" />
             <input className="input-field" aria-label="Buscar producto" value={texto} autoFocus={abierto}
-                placeholder={descripcion ? `"${descripcion}"` : 'Buscar por nombre o SKU'}
+                placeholder={faltante ? `Elegí el producto · "${descripcion || 'sin descripción'}"` : descripcion ? `"${descripcion}"` : 'Buscar por nombre o SKU'}
                 onFocus={() => setAbierto(true)} onChange={(e) => { setTexto(e.target.value); setAbierto(true); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); if (e.key === 'Escape') setAbierto(false); }} />
             {abierto && lista.length > 0 && (

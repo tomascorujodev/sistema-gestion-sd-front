@@ -643,3 +643,28 @@
     overflow-x: auto;
   }
 }
+
+/* Instrucciones de instalación en iPhone */
+.instalar-ios {
+  max-width: 420px;
+}
+
+.instalar-ios__pasos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.instalar-ios__pasos li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.notif-fila__titulo .badge {
+  margin-left: var(--space-2);
+}

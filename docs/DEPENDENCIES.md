@@ -27,7 +27,7 @@ Toda dependencia directa de npm tiene que estar en esta tabla con versión exact
 
 | Paquete | Versión | Licencia | Para qué | Estado |
 |---|---|---|---|---|
-| vite | 7.3.7 | MIT | Dev server y build | **Actualizada** 2026-10-25 (7.2.4 → 7.3.7, vulnerabilidades altas; arrastra rollup 4.65.0 y postcss 8.5.31) |
+| vite | 7.3.8 | MIT | Dev server y build | **Actualizada** 2026-12-17 (7.3.7 → 7.3.8, GHSA-p4f5-76q4-ffq7 crítica: RCE en dev server expuesto; aprobada por el usuario). Antes: 2026-10-25 (7.2.4 → 7.3.7, vulnerabilidades altas; arrastra rollup 4.65.0 y postcss 8.5.31) |
 | @vitejs/plugin-react | 5.1.1 | MIT | JSX / Fast Refresh en Vite | Existente — revisar |
 | eslint | 9.39.1 | MIT | Lint | Existente — revisar |
 | @eslint/js | 9.39.1 | MIT | Reglas base de eslint | Existente — revisar |

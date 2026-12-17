@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Copy, Moon, Wrench } from 'lucide-react';
+import { ChevronDown, Copy, Download, Moon, Share, SquarePlus, Wrench, X } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import {
     catalogo as pedirCatalogo, copiarPreferencias, guardarPreferencias, mensajeDeError, preferencias, usuarios as pedirUsuarios
 } from '../notificaciones';
+import { useInstalacion } from '../instalacion';
 import '../Notificaciones.css';
 
 function Toggle({ checked, onChange, label, disabled }) {
@@ -62,6 +63,58 @@ function Sucursales({ valor, opciones, onChange }) {
                             {s}
                         </label>
                     ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** Fila "Instalar la app" según lo que permite este dispositivo. */
+function InstalarApp() {
+    const { estado, instalar } = useInstalacion();
+    const [pasosIOS, setPasosIOS] = useState(false);
+
+    const ayuda = {
+        instalada: 'El panel ya está instalado en este dispositivo.',
+        disponible: 'Agrega Street Dog Panel como acceso directo en el escritorio o la pantalla de inicio.',
+        ios: 'En iPhone se agrega desde Safari: Compartir → Agregar a inicio.',
+        manual: 'Desde el menú del navegador (⋮) → «Instalar Street Dog Panel» o «Agregar a la pantalla de inicio».',
+    }[estado];
+
+    return (
+        <div className="notif-fila">
+            <span className="aviso-icono"><Download /></span>
+            <div className="notif-fila__texto">
+                <div className="notif-fila__titulo">
+                    Instalar la app {estado === 'instalada' && <span className="badge badge--success">Instalada</span>}
+                </div>
+                <div className="notif-fila__ayuda">{ayuda}</div>
+            </div>
+            <div className="notif-fila__control">
+                {estado === 'disponible' && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={instalar}>
+                        <Download /> Instalar app
+                    </button>
+                )}
+                {estado === 'ios' && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPasosIOS(true)}>Cómo instalar</button>
+                )}
+            </div>
+            {pasosIOS && (
+                <div className="modal-overlay" onClick={() => setPasosIOS(false)}>
+                    <div className="modal-content instalar-ios" role="dialog" aria-modal="true" aria-labelledby="instalar-ios-titulo" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <h2 id="instalar-ios-titulo">Instalar en iPhone</h2>
+                            <button type="button" className="close-btn" onClick={() => setPasosIOS(false)} aria-label="Cerrar"><X /></button>
+                        </div>
+                        <div className="modal-body">
+                            <ol className="instalar-ios__pasos">
+                                <li><span className="aviso-icono"><Share /></span> Abrí el panel en <strong>Safari</strong> y tocá <strong>Compartir</strong> (abajo).</li>
+                                <li><span className="aviso-icono"><SquarePlus /></span> Elegí <strong>Agregar a inicio</strong> y tocá <strong>Agregar</strong>.</li>
+                                <li><span className="aviso-icono"><Download /></span> Abrí <strong>Street Dog</strong> desde la pantalla de inicio. Las push se activan desde ahí.</li>
+                            </ol>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>
@@ -212,6 +265,10 @@ export default function Notificaciones() {
                 <>
                     {esAdmin ? (
                         <section className="card notif-card">
+                            <div className="notif-card__cabecera">
+                                <h2>Este dispositivo</h2>
+                            </div>
+                            <InstalarApp />
                             <div className="notif-fila">
                                 <span className="aviso-icono"><Moon /></span>
                                 <div className="notif-fila__texto">

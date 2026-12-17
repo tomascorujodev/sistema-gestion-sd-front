@@ -2,12 +2,13 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { X, Save, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { dia, hoy } from '../fechas';
 
 export default function AddShortageModal({ isOpen, onClose, onSuccess, initialData = null }) {
     const { user } = useAuth();
     const [suppliers, setSuppliers] = useState([]);
     const [generalData, setGeneralData] = useState({
-        date: new Date().toISOString().split('T')[0],
+        date: hoy(),
         supplierId: '',
         invoiceNumber: '',
         branch: '' // For Admins
@@ -23,14 +24,14 @@ export default function AddShortageModal({ isOpen, onClose, onSuccess, initialDa
             fetchSuppliers();
             if (initialData) {
                 setGeneralData({
-                    date: initialData.entryDate ? new Date(initialData.entryDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                    date: dia(initialData.entryDate),
                     supplierId: initialData.supplierId || '',
                     invoiceNumber: initialData.invoiceNumber || '',
                     branch: ''
                 });
             } else {
                 setGeneralData({
-                    date: new Date().toISOString().split('T')[0],
+                    date: hoy(),
                     supplierId: '',
                     invoiceNumber: '',
                     branch: ''

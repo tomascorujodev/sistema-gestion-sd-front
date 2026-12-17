@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Plus, Trash2, Calendar, DollarSign, User, Tag, CreditCard, Users, Search, CheckCircle } from 'lucide-react';
 import ConfirmationModal from '../components/ConfirmationModal';
 import '../Products.css';
+import { hoy } from '../fechas';
 
 export default function CashRegisterLog() {
     const [expenses, setExpenses] = useState([]);
@@ -13,7 +14,7 @@ export default function CashRegisterLog() {
     const [suppliers, setSuppliers] = useState([]);
 
     const [formData, setFormData] = useState({
-        date: new Date().toISOString().split('T')[0],
+        date: hoy(),
         amount: '',
         categoryId: '',
         accountId: '',
@@ -70,7 +71,7 @@ export default function CashRegisterLog() {
             fetchData();
             setIsModalOpen(false);
             setFormData({
-                date: new Date().toISOString().split('T')[0],
+                date: hoy(),
                 amount: '',
                 categoryId: '',
                 accountId: '',

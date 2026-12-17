@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import {
     LayoutDashboard, Package, ShoppingCart, FileText, Users, LogOut, Tag, DollarSign,
     ChevronDown, Menu, X, CalendarClock, Building2, Globe, Wrench, Store,
-    PanelLeftClose, PanelLeftOpen, TimerOff, Play, Gift, Receipt, ReceiptText
+    PanelLeftClose, PanelLeftOpen, TimerOff, Play, Gift, Receipt, ReceiptText, Bell
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import ConfirmationModal from './ConfirmationModal';
@@ -15,6 +15,11 @@ import isologo from '../assets/marca/isologotipo.svg';
 import ShiftReportModal from './ShiftReportModal';
 import EmployeeSelector from './EmployeeSelector';
 import ShiftAutoCloseNotification from './ShiftAutoCloseNotification';
+import NotificationBell from './NotificationBell';
+import NotificationToasts from './NotificationToasts';
+import MaintenanceReminder from './MaintenanceReminder';
+import { misAjustes, tareasMantenimiento } from '../notificaciones';
+import '../Notificaciones.css';
 
 const COLLAPSED_KEY = 'sd.sidebarCollapsed';
 
@@ -148,6 +153,7 @@ export default function Layout() {
     }, [user]);
 
     const [showEndShiftModal, setShowEndShiftModal] = useState(false);
+    const [endShiftMessage, setEndShiftMessage] = useState('');
     const [showLogoutModal, setShowLogoutModal] = useState(false);
     const [showReportModal, setShowReportModal] = useState(false);
     const [showEmployeeSelector, setShowEmployeeSelector] = useState(false);
@@ -215,6 +221,24 @@ export default function Layout() {
         }
     };
 
+    // Si el Admin lo pidió, avisa antes de cerrar el turno con mantenimiento sin hacer.
+    const handleEndShiftClick = async () => {
+        let mensaje = '';
+        try {
+            const [ajustes, tareas] = await Promise.all([misAjustes(), tareasMantenimiento()]);
+            const pendientes = tareas.filter(t => !t.isCompleted);
+            if (ajustes.maintenanceWarnOnClose && pendientes.length > 0) {
+                const nombres = pendientes.slice(0, 3).map(t => t.description).join(', ');
+                const resto = pendientes.length > 3 ? ` y ${pendientes.length - 3} más` : '';
+                mensaje = `Quedan ${pendientes.length} ${pendientes.length === 1 ? 'tarea' : 'tareas'} de mantenimiento sin hacer: ${nombres}${resto}. `;
+            }
+        } catch {
+            // Sin datos de mantenimiento: se pregunta como siempre.
+        }
+        setEndShiftMessage(mensaje);
+        setShowEndShiftModal(true);
+    };
+
     const handleConfirmLogout = () => {
         logout();
         setShowLogoutModal(false);
@@ -240,7 +264,7 @@ export default function Layout() {
                 onClose={() => setShowEndShiftModal(false)}
                 onConfirm={handleConfirmEndShift}
                 title="Finalizar Turno"
-                message="¿Estás seguro de que quieres terminar tu turno? Se generará el reporte de cierre."
+                message={`${endShiftMessage}¿Estás seguro de que quieres terminar tu turno? Se generará el reporte de cierre.`}
                 confirmText="Finalizar"
                 isDestructive={true}
             />
@@ -278,6 +302,12 @@ export default function Layout() {
                 />
             )}
             <ShiftAutoCloseNotification />
+            <NotificationToasts>
+                {user?.role === 'Operator' && employee && activeShift && isShiftsEnabled && (
+                    <MaintenanceReminder key={activeShift.id} turnoId={activeShift.id} />
+                )}
+            </NotificationToasts>
+            {!isMobile && <NotificationBell esAdmin={isAdmin} className="campana--flotante" />}
 
             {/* Barra superior (solo mobile) */}
             <header className="mobile-topbar">
@@ -292,6 +322,7 @@ export default function Layout() {
                 <Link to="/" className="mobile-topbar__brand">
                     <img src={logo} alt="Street Dog" />
                 </Link>
+                {isMobile && <NotificationBell esAdmin={isAdmin} />}
                 {showShiftCard && (
                     <span className="shift-chip" title={`Turno de ${employee.name}`}>
                         <span className="avatar avatar--sm">{initials(employee.name)}</span>
@@ -430,6 +461,7 @@ export default function Layout() {
                             />
                             <NavItem to="/employees" icon={Users} label="Empleados" active={pathname === '/employees'} collapsed={collapsed} />
                             <NavItem to="/maintenance" icon={Wrench} label="Mantenimiento" active={pathname === '/maintenance'} collapsed={collapsed} />
+                            <NavItem to="/notificaciones" icon={Bell} label="Notificaciones" active={pathname === '/notificaciones'} collapsed={collapsed} />
                             <NavItem to="/branches" icon={Store} label="Sucursales" active={pathname === '/branches'} collapsed={collapsed} />
                         </>
                     )}
@@ -440,7 +472,7 @@ export default function Layout() {
                     {employee && user?.role === 'Operator' && isShiftsEnabled && (
                         <button
                             type="button"
-                            onClick={() => setShowEndShiftModal(true)}
+                            onClick={handleEndShiftClick}
                             className="nav-item"
                             title={collapsed ? 'Finalizar Turno' : undefined}
                         >

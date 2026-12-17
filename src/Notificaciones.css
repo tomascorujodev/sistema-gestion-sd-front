@@ -668,3 +668,8 @@
 .notif-fila__titulo .badge {
   margin-left: var(--space-2);
 }
+
+/* Push en este dispositivo */
+.notif-push__mensaje {
+  margin-top: var(--space-2);
+}

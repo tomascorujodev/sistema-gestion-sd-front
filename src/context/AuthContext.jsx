@@ -1,5 +1,6 @@
 import { createContext, useState, useContext, useEffect } from 'react';
 import axios from 'axios';
+import { olvidarPush } from '../push';
 
 const AuthContext = createContext(null);
 
@@ -278,6 +279,8 @@ export const AuthProvider = ({ children }) => {
     };
 
     const logout = async () => {
+        // Antes de borrar el token: este dispositivo deja de recibir las push del Admin.
+        if (user?.role === 'Admin') await olvidarPush();
         setUser(null);
         setEmployee(null);
         setActiveShift(null);

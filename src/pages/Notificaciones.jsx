@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Copy, Download, Moon, Share, SquarePlus, Wrench, X } from 'lucide-react';
+import { BellRing, ChevronDown, Copy, Download, Moon, Send, Share, SquarePlus, Wrench, X } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import {
     catalogo as pedirCatalogo, copiarPreferencias, guardarPreferencias, mensajeDeError, preferencias, usuarios as pedirUsuarios
 } from '../notificaciones';
 import { useInstalacion } from '../instalacion';
+import { usePush } from '../push';
 import '../Notificaciones.css';
 
 function Toggle({ checked, onChange, label, disabled }) {
@@ -117,6 +118,68 @@ function InstalarApp() {
                     </div>
                 </div>
             )}
+        </div>
+    );
+}
+
+/** Fila "Notificaciones push": activar en este dispositivo y mandar una prueba. */
+function ActivarPush() {
+    const { estado, ocupado, activar, desactivar, probar } = usePush();
+    const [mensaje, setMensaje] = useState(null);   // { tipo: 'success'|'danger', texto }
+
+    const ayuda = {
+        cargando: 'Revisando este dispositivo…',
+        'no-soportado': 'Este navegador no recibe notificaciones push. Probá con Chrome, Edge o el panel instalado.',
+        'ios-instalar': 'En iPhone las push solo llegan con el panel instalado: primero «Instalar la app» y abrilo desde la pantalla de inicio.',
+        'servidor-apagado': 'El servidor todavía no tiene activadas las notificaciones push.',
+        bloqueado: 'Las notificaciones están bloqueadas para el panel. Habilitalas desde el candado de la barra de direcciones (o Ajustes → Notificaciones en el celular).',
+        inactivo: 'Recibí los avisos en el celular o la PC aunque el panel esté cerrado.',
+        activo: 'Este dispositivo recibe los avisos que tienen Push activado.',
+    }[estado];
+
+    const correr = async (accion) => {
+        setMensaje(null);
+        try {
+            await accion();
+        } catch {
+            setMensaje({ tipo: 'danger', texto: 'No se pudo completar. Revisá la conexión y volvé a probar.' });
+        }
+    };
+
+    const enviarPrueba = () => correr(async () => {
+        const r = await probar();
+        setMensaje(r.sent > 0
+            ? { tipo: 'success', texto: 'Prueba enviada: tiene que llegar en unos segundos.' }
+            : { tipo: 'danger', texto: 'El servicio de push no aceptó la prueba. Desactivá y volvé a activar las push.' });
+    });
+
+    return (
+        <div className="notif-fila">
+            <span className="aviso-icono"><BellRing /></span>
+            <div className="notif-fila__texto">
+                <div className="notif-fila__titulo">
+                    Notificaciones push {estado === 'activo' && <span className="badge badge--success">Activadas</span>}
+                </div>
+                <div className="notif-fila__ayuda">{ayuda}</div>
+                {mensaje && <div className={`notice notice--${mensaje.tipo} notif-push__mensaje`} role="status">{mensaje.texto}</div>}
+            </div>
+            <div className="notif-fila__control">
+                {estado === 'inactivo' && (
+                    <button type="button" className="btn btn-primary btn-sm" disabled={ocupado} onClick={() => correr(activar)}>
+                        <BellRing /> Activar
+                    </button>
+                )}
+                {estado === 'activo' && (
+                    <>
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado} onClick={enviarPrueba}>
+                            <Send /> Enviar prueba
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado} onClick={() => correr(desactivar)}>
+                            Desactivar
+                        </button>
+                    </>
+                )}
+            </div>
         </div>
     );
 }
@@ -269,6 +332,7 @@ export default function Notificaciones() {
                                 <h2>Este dispositivo</h2>
                             </div>
                             <InstalarApp />
+                            <ActivarPush />
                             <div className="notif-fila">
                                 <span className="aviso-icono"><Moon /></span>
                                 <div className="notif-fila__texto">

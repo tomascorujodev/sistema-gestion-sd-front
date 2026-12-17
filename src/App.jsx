@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { NotificationsProvider } from './context/NotificationsContext';
 import Login from './pages/Login';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
@@ -45,10 +46,12 @@ import Sales from './pages/Sales';
 import SaleDetail from './pages/SaleDetail';
 import Invoices from './pages/Invoices';
 import CustomerProfile from './pages/CustomerProfile';
+import Notificaciones from './pages/Notificaciones';
 
 function App() {
   return (
     <AuthProvider>
+      <NotificationsProvider>
       <Router>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -105,12 +108,14 @@ function App() {
               <Route path="/facturacion/cuentas" element={<CustomerAccounts />} />
               <Route path="/facturacion/cuentas/importar" element={<ImportarPosberry />} />
               <Route path="/facturacion/cuentas/:id" element={<CustomerAccountDetail />} />
+              <Route path="/notificaciones" element={<Notificaciones />} />
             </Route>
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Router>
+      </NotificationsProvider>
     </AuthProvider>
   );
 }

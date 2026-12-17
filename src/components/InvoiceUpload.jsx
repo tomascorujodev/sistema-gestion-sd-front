@@ -2,12 +2,13 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Save, AlertCircle } from 'lucide-react';
 import ConfirmationModal from './ConfirmationModal';
+import CompraConItems from './CompraConItems';
 import { hoy, sumarDias } from '../fechas';
 
 export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     // Initial state
     const initialState = {
-        tipo: 'Proveedor',
+        tipo: 'Compra',
         supplierId: '',
         otherCreditorId: '',
         concept: '',
@@ -106,7 +107,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     };
 
     return (
-        <div className="invoice-upload-container" style={{ maxWidth: '800px', margin: '0 auto', background: 'white', padding: '2rem', borderRadius: '0.5rem', boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)' }}>
+        <div className="invoice-upload-container" style={{ maxWidth: formData.tipo === 'Compra' ? '1100px' : '800px', margin: '0 auto', background: 'white', padding: '2rem', borderRadius: '0.5rem', boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1)' }}>
             <ConfirmationModal
                 isOpen={successModal}
                 onClose={() => setSuccessModal(false)}
@@ -117,16 +118,18 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                 isDestructive={false}
                 hideCancel={true}
             />
-            <h2 style={{ marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: 600, color: '#1e293b' }}>Carga de Facturas</h2>
+            <h2 style={{ marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: 600, color: '#1e293b' }}>Carga de Facturas y Remitos</h2>
 
             <div className="tabs-container" style={{ marginBottom: '1.5rem' }} role="radiogroup" aria-label="Tipo de acreedor">
-                {['Proveedor', 'Otro acreedor'].map(t => (
+                {[['Compra', 'Compra con productos'], ['Proveedor', 'Factura sin productos'], ['Otro acreedor', 'Pago a otro acreedor']].map(([t, label]) => (
                     <button key={t} type="button" role="radio" aria-checked={formData.tipo === t}
                         className={`tab-button ${formData.tipo === t ? 'active' : ''}`} onClick={() => cambiarTipo(t)}>
-                        {t === 'Proveedor' ? 'Factura de proveedor' : 'Pago a otro acreedor'}
+                        {label}
                     </button>
                 ))}
             </div>
+
+            {formData.tipo === 'Compra' ? <CompraConItems onSuccess={onSuccess} /> : (<>
 
             {error && (
                 <div style={{ padding: '1rem', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '0.5rem', color: '#991b1b', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -249,6 +252,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                     </button>
                 </div>
             </form>
+            </>)}
         </div>
     );
 }

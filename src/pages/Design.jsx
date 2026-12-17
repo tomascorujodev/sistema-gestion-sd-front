@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Save, Plus, Trash2, Power, Clock } from 'lucide-react';
+import { Save, Plus, Trash2, Power, Clock, Snowflake } from 'lucide-react';
 import CloudinaryUpload from '../components/CloudinaryUpload';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { useAuth } from '../context/AuthContext';
@@ -9,6 +9,13 @@ import '../Design.css';
 // axios lleva el token de sesión (AuthContext); con fetch() estas llamadas
 // salían sin login y el backend (solo Admin) las rechazaba con 401.
 const API = `${import.meta.env.VITE_API_URL}/api/site-config`;
+
+// Temas de temporada de la tienda web (Figma "Street Dog — Estilos web").
+// Se guarda en SiteConfig.Theme; la tienda solo reconoce "Christmas", el resto es el diseño base.
+const TEMAS = [
+    { value: 'Dark', label: 'Base (diseño de siempre)' },
+    { value: 'Christmas', label: 'Navidad' },
+];
 
 export default function Design() {
     const { setIsShiftsEnabled } = useAuth();
@@ -29,7 +36,8 @@ export default function Design() {
             const { data } = await axios.get(`${API}/admin`);
             setConfig({
                 isStoreEnabled: data.isStoreEnabled ?? true,
-                isShiftsEnabled: data.isShiftsEnabled ?? true
+                isShiftsEnabled: data.isShiftsEnabled ?? true,
+                theme: data.theme === 'Christmas' ? 'Christmas' : 'Dark'
             });
         } catch (error) {
             console.error('Error fetching config:', error);
@@ -67,7 +75,8 @@ export default function Design() {
             // El backend actualiza solo los campos enviados: no pisa la config de Envíos.
             await axios.put(API, {
                 isStoreEnabled: config.isStoreEnabled,
-                isShiftsEnabled: config.isShiftsEnabled
+                isShiftsEnabled: config.isShiftsEnabled,
+                theme: config.theme
             });
             setIsShiftsEnabled(config.isShiftsEnabled);
             setMessage({ type: 'success', text: 'Configuración guardada correctamente' });
@@ -241,9 +250,28 @@ export default function Design() {
                             </label>
                         </div>
 
-                        <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
-                            La tienda web usa un diseño fijo: tema y colores ya no se configuran desde acá.
-                        </p>
+                        <div className="input-group" style={{ marginBottom: '1.5rem', background: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
+                            <label htmlFor="theme" className="input-label" style={{ marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <Snowflake size={18} color={config.theme === 'Christmas' ? '#c62828' : '#64748b'} />
+                                Tema de la tienda web
+                            </label>
+                            <div style={{ fontSize: '0.875rem', color: '#64748b', marginBottom: '0.5rem' }}>
+                                {config.theme === 'Christmas'
+                                    ? 'Adornos navideños: guirnaldas, nieve, gorro en el logo y textos de fiestas.'
+                                    : 'Diseño normal, sin adornos de temporada.'}
+                            </div>
+                            <select
+                                id="theme"
+                                className="input-field"
+                                value={config.theme}
+                                onChange={(e) => setConfig(prev => ({ ...prev, theme: e.target.value }))}
+                            >
+                                {TEMAS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                            </select>
+                            <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.5rem' }}>
+                                La tienda toma el cambio en hasta 1 minuto.
+                            </div>
+                        </div>
 
                         <button type="submit" className="btn btn-primary" disabled={saving} style={{ width: '100%', marginTop: '1rem' }}>
                             {saving ? 'Guardando...' : 'Guardar Cambios'}

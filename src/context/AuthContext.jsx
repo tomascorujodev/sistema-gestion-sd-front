@@ -3,6 +3,54 @@ import axios from 'axios';
 
 const AuthContext = createContext(null);
 
+// El Admin puede tener el panel instalado como app en el celular: su sesión se recuerda
+// en el dispositivo hasta que vence el token (7 días). Los operadores siguen con la
+// sesión de la pestaña (sessionStorage), que se borra al cerrarla.
+const SESION_ADMIN = 'sd.sesionAdmin';
+
+function vencimientoDelToken(token) {
+    try {
+        const datos = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        return datos.exp ? datos.exp * 1000 : 0;
+    } catch {
+        return 0;
+    }
+}
+
+function recordarSesion(token, userData) {
+    if (userData.role !== 'Admin') return;
+    try {
+        localStorage.setItem(SESION_ADMIN, JSON.stringify({ token, user: userData, expiresAt: vencimientoDelToken(token) }));
+    } catch {
+        // Sin storage: vale solo para esta pestaña.
+    }
+}
+
+function olvidarSesion() {
+    try {
+        localStorage.removeItem(SESION_ADMIN);
+    } catch {
+        // nada que borrar
+    }
+}
+
+/** Si la pestaña es nueva y hay una sesión de Admin vigente en el dispositivo, la retoma. */
+function retomarSesion() {
+    if (sessionStorage.getItem('token')) return;
+    try {
+        const guardada = JSON.parse(localStorage.getItem(SESION_ADMIN) ?? 'null');
+        if (!guardada) return;
+        if (!guardada.token || !guardada.user || guardada.expiresAt < Date.now() + 60_000) {
+            olvidarSesion();
+            return;
+        }
+        sessionStorage.setItem('token', guardada.token);
+        sessionStorage.setItem('user', JSON.stringify(guardada.user));
+    } catch {
+        olvidarSesion();
+    }
+}
+
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -25,6 +73,7 @@ export const AuthProvider = ({ children }) => {
                     sessionStorage.removeItem('user');
                     sessionStorage.removeItem('employee');
                     sessionStorage.removeItem('activeShift');
+                    olvidarSesion();
                     delete axios.defaults.headers.common['Authorization'];
                     // Only redirect if not already there to avoid loops if login page itself 401s (unlikely)
                     if (window.location.pathname !== '/login') {
@@ -35,6 +84,7 @@ export const AuthProvider = ({ children }) => {
             }
         );
 
+        retomarSesion();
         const token = sessionStorage.getItem('token');
         const savedUser = sessionStorage.getItem('user');
         const savedEmployee = sessionStorage.getItem('employee');
@@ -149,6 +199,9 @@ export const AuthProvider = ({ children }) => {
             setUser(userData);
             sessionStorage.setItem('token', token);
             sessionStorage.setItem('user', JSON.stringify(userData));
+            // Otro usuario en el mismo equipo: nunca se retoma la sesión guardada de antes.
+            olvidarSesion();
+            recordarSesion(token, userData);
             axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
             return true;
         } catch (error) {
@@ -232,6 +285,7 @@ export const AuthProvider = ({ children }) => {
         sessionStorage.removeItem('user');
         sessionStorage.removeItem('employee');
         sessionStorage.removeItem('activeShift');
+        olvidarSesion();
         delete axios.defaults.headers.common['Authorization'];
     };
 

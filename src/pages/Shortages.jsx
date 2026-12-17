@@ -1,9 +1,61 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
-import { Plus, Search, Filter, AlertCircle, CheckCircle, Clock, FileText, Trash2 } from 'lucide-react';
+import { Plus, Search, Trash2, FilterX } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import AddShortageModal from '../components/AddShortageModal';
 import ConfirmationModal from '../components/ConfirmationModal';
+import ColumnFilter from '../components/ColumnFilter';
+import { VACIO, filtroActivo } from '../acreedores';
+import '../Acreedores.css';
+
+const ESTADOS = ['Pendiente', 'Resuelto', 'Cancelado'];
+
+/** Al entrar: solo lo pendiente. "Ver solo pendientes" vuelve acá. */
+const FILTROS_INICIALES = {
+    date: { from: '', to: '' }, branch: [], supplier: [], invoice: '', product: '',
+    quantity: { min: null, max: null }, note: '', status: ['Pendiente'],
+};
+const SIN_FILTROS = { ...FILTROS_INICIALES, status: [] };
+
+/** "yyyy-mm-dd" en hora local, igual que la fecha que se muestra en la tabla. */
+const diaLocal = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** Valor de cada columna, para filtrar, ordenar y armar las opciones. */
+const VALOR = {
+    date: s => diaLocal(s.date),
+    branch: s => s.branch || '',
+    supplier: s => s.supplier?.name || '',
+    invoice: s => s.invoiceNumber || '',
+    product: s => s.missingProduct || '',
+    quantity: s => Number(s.quantity) || 0,
+    note: s => s.note || '',
+    status: s => s.status || '',
+};
+
+const COLUMNAS = [
+    { id: 'date', label: 'Fecha', kind: 'date' },
+    { id: 'branch', label: 'Sucursal', kind: 'list' },
+    { id: 'supplier', label: 'Proveedor', kind: 'list' },
+    { id: 'invoice', label: 'Factura', kind: 'text' },
+    { id: 'product', label: 'Producto', kind: 'text' },
+    { id: 'quantity', label: 'Cant.', kind: 'range', align: 'right' },
+    { id: 'note', label: 'Nota', kind: 'text' },
+    { id: 'status', label: 'Estado', kind: 'list' },
+];
+
+function pasaFiltro(col, valor, filtro) {
+    if (!filtroActivo(col.kind, filtro)) return true;
+    if (col.kind === 'list') return filtro.includes(valor || VACIO);
+    if (col.kind === 'text') return valor.toLowerCase().includes(filtro.trim().toLowerCase());
+    if (col.kind === 'date') return (!filtro.from || valor >= filtro.from) && (!filtro.to || valor <= filtro.to);
+    return (filtro.min == null || valor >= filtro.min) && (filtro.max == null || valor <= filtro.max);
+}
+
+const iguales = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export default function Shortages({ isSubComponent = false, initialInvoice = null }) {
     const { user } = useAuth();
@@ -11,6 +63,8 @@ export default function Shortages({ isSubComponent = false, initialInvoice = nul
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [isaddModalOpen, setIsAddModalOpen] = useState(false);
+    const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+    const [sort, setSort] = useState({ key: 'date', dir: 'desc' });
 
     // Confirmation Modal state
     const [confirmModal, setConfirmModal] = useState({
@@ -97,12 +151,37 @@ export default function Shortages({ isSubComponent = false, initialInvoice = nul
         return new Date(dateString).toLocaleDateString('es-AR');
     };
 
-    // Filter logic
-    const filteredShortages = shortages.filter(s =>
-        s.missingProduct.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.supplier?.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.invoiceNumber.includes(searchTerm)
-    );
+    // Opciones de las columnas con casillas: los valores que hay en la tabla.
+    const opciones = useMemo(() => {
+        const o = {};
+        COLUMNAS.filter(c => c.kind === 'list').forEach(c => {
+            const valores = new Set(shortages.map(s => VALOR[c.id](s) || VACIO));
+            if (c.id === 'status') ESTADOS.forEach(e => valores.add(e));
+            o[c.id] = [...valores].sort((a, b) => a.localeCompare(b, 'es'));
+        });
+        return o;
+    }, [shortages]);
+
+    const filteredShortages = useMemo(() => {
+        const t = searchTerm.trim().toLowerCase();
+        const filas = shortages.filter(s =>
+            (!t ||
+                VALOR.product(s).toLowerCase().includes(t) ||
+                VALOR.supplier(s).toLowerCase().includes(t) ||
+                VALOR.invoice(s).toLowerCase().includes(t)) &&
+            COLUMNAS.every(c => pasaFiltro(c, VALOR[c.id](s), filtros[c.id]))
+        );
+        const signo = sort.dir === 'asc' ? 1 : -1;
+        const valor = VALOR[sort.key];
+        return filas.sort((a, b) => {
+            const va = valor(a), vb = valor(b);
+            const r = typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb), 'es');
+            return r * signo;
+        });
+    }, [shortages, searchTerm, filtros, sort]);
+
+    const enInicio = iguales(filtros, FILTROS_INICIALES) && !searchTerm;
+    const sinFiltros = iguales(filtros, SIN_FILTROS) && !searchTerm;
 
     if (loading) return <div className="loading-container">Cargando faltantes...</div>;
 
@@ -127,7 +206,7 @@ export default function Shortages({ isSubComponent = false, initialInvoice = nul
                 </div>
             )}
 
-            <div className="filters-bar" style={{ marginBottom: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div className="filters-bar" style={{ marginBottom: '1rem', display: 'flex', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ position: 'relative', width: '100%', maxWidth: '400px' }}>
                     <input
                         type="text"
@@ -147,18 +226,36 @@ export default function Shortages({ isSubComponent = false, initialInvoice = nul
                 </button>
             </div>
 
+            <div className="ap-acciones">
+                <button type="button" className="btn btn-secondary" onClick={() => { setFiltros(FILTROS_INICIALES); setSearchTerm(''); }} disabled={enInicio}>
+                    <FilterX size={18} /> Ver solo pendientes
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => { setFiltros(SIN_FILTROS); setSearchTerm(''); }} disabled={sinFiltros}>
+                    Quitar todos los filtros
+                </button>
+                <span style={{ flex: 1 }} />
+                <span className="ap-seleccion">{filteredShortages.length} de {shortages.length} faltantes</span>
+            </div>
+
             <div className="table-container">
                 <table className="data-table">
                     <thead>
                         <tr>
-                            <th>Fecha</th>
-                            <th>Sucursal</th>
-                            <th>Proveedor</th>
-                            <th>Factura</th>
-                            <th>Producto</th>
-                            <th>Cant.</th>
-                            <th>Nota</th>
-                            <th>Estado</th>
+                            {COLUMNAS.map(c => (
+                                <th key={c.id} className={c.align === 'right' ? 'ap-num' : ''}>
+                                    <ColumnFilter
+                                        label={c.label}
+                                        kind={c.kind}
+                                        value={filtros[c.id]}
+                                        options={opciones[c.id] || []}
+                                        onApply={(v) => setFiltros(f => ({ ...f, [c.id]: v }))}
+                                        sortKey={c.id}
+                                        sort={sort}
+                                        onSort={(key, dir) => setSort({ key, dir })}
+                                        align={c.align}
+                                    />
+                                </th>
+                            ))}
                         </tr>
                     </thead>
                     <tbody>
@@ -170,7 +267,7 @@ export default function Shortages({ isSubComponent = false, initialInvoice = nul
                                     <td>{item.supplier?.name || '-'}</td>
                                     <td>{item.invoiceNumber}</td>
                                     <td style={{ fontWeight: 500 }}>{item.missingProduct}</td>
-                                    <td>{item.quantity}</td>
+                                    <td className="ap-num">{item.quantity}</td>
                                     <td style={{ maxWidth: '200px', fontSize: '0.875rem', color: '#6b7280' }}>{item.note || '-'}</td>
                                     <td>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -188,9 +285,7 @@ export default function Shortages({ isSubComponent = false, initialInvoice = nul
                                                     cursor: updatingStatusId === item.id ? 'wait' : 'pointer'
                                                 }}
                                             >
-                                                <option value="Pendiente">Pendiente</option>
-                                                <option value="Resuelto">Resuelto</option>
-                                                <option value="Cancelado">Cancelado</option>
+                                                {ESTADOS.map(e => <option key={e} value={e}>{e}</option>)}
                                             </select>
                                             {item.status === 'Resuelto' && (
                                                 <button
@@ -208,8 +303,8 @@ export default function Shortages({ isSubComponent = false, initialInvoice = nul
                             ))
                         ) : (
                             <tr>
-                                <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
-                                    No se encontraron registros de faltantes.
+                                <td colSpan={COLUMNAS.length} className="ap-sin-datos">
+                                    {shortages.length ? 'No hay faltantes con estos filtros.' : 'No se encontraron registros de faltantes.'}
                                 </td>
                             </tr>
                         )}

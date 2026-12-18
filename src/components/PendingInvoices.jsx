@@ -54,6 +54,9 @@ function parametros(f, q, sort, page, pageSize) {
     return p;
 }
 
+/** El Operator no ve montos en la tabla: solo en "Ver detalle". */
+const MONTOS = ['total', 'paid', 'balance'];
+
 const BADGE = { Pagado: 'success', Pendiente: 'warning', Parcial: 'info' };
 
 /** Las facturas se pueden pagar juntas si son del mismo acreedor. */
@@ -63,6 +66,7 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
     const { user } = useAuth();
     const isOperator = user?.role === 'Operator';
     const medios = useMediosPago();
+    const columnas = useMemo(() => (isOperator ? COLUMNAS.filter(c => !MONTOS.includes(c.id)) : COLUMNAS), [isOperator]);
 
     const [filtros, setFiltros] = useState(FILTROS_INICIALES);
     const [busqueda, setBusqueda] = useState('');
@@ -126,7 +130,7 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
     const enInicio = useMemo(
         () => JSON.stringify(filtros) === JSON.stringify(FILTROS_INICIALES) && !q.trim(),
         [filtros, q]);
-    const sinFiltros = !q.trim() && COLUMNAS.every(c => !filtroActivo(c.kind, filtros[c.id]));
+    const sinFiltros = !q.trim() && columnas.every(c => !filtroActivo(c.kind, filtros[c.id]));
 
     const planificar = async (inv, campo, valor) => {
         const antes = datos.items;
@@ -181,12 +185,14 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
                 </div>
             </div>
 
-            <div className="ap-totales" aria-live="polite">
-                <div><span>Comprobantes</span><strong>{datos.totalCount}</strong></div>
-                <div><span>Importe</span><strong>{pesos(datos.totals.total)}</strong></div>
-                <div><span>Pagado</span><strong>{pesos(datos.totals.paid)}</strong></div>
-                <div className="ap-totales__saldo"><span>Total a pagar (filtrado)</span><strong>{pesos(datos.totals.balance)}</strong></div>
-            </div>
+            {!isOperator && datos.totals && (
+                <div className="ap-totales" aria-live="polite">
+                    <div><span>Comprobantes</span><strong>{datos.totalCount}</strong></div>
+                    <div><span>Importe</span><strong>{pesos(datos.totals.total)}</strong></div>
+                    <div><span>Pagado</span><strong>{pesos(datos.totals.paid)}</strong></div>
+                    <div className="ap-totales__saldo"><span>Total a pagar (filtrado)</span><strong>{pesos(datos.totals.balance)}</strong></div>
+                </div>
+            )}
 
             <div className="ap-acciones">
                 <button type="button" className="btn btn-secondary" onClick={() => { setFiltros(FILTROS_INICIALES); setBusqueda(''); }} disabled={enInicio}>
@@ -218,7 +224,7 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
                     <thead>
                         <tr>
                             {!isOperator && <th className="ap-col-check" aria-label="Seleccionar" />}
-                            {COLUMNAS.map(c => (
+                            {columnas.map(c => (
                                 <th key={c.id} className={c.align === 'right' ? 'ap-num' : ''}>
                                     <ColumnFilter
                                         label={c.label}
@@ -267,9 +273,13 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
                                             </select>
                                         )}
                                     </td>
-                                    <td className="ap-num">{pesos(inv.totalAmount)}</td>
-                                    <td className="ap-num ap-pagado">{pesos(inv.paidAmount)}</td>
-                                    <td className="ap-num ap-saldo">{pesos(inv.balance)}</td>
+                                    {!isOperator && (
+                                        <>
+                                            <td className="ap-num">{pesos(inv.totalAmount)}</td>
+                                            <td className="ap-num ap-pagado">{pesos(inv.paidAmount)}</td>
+                                            <td className="ap-num ap-saldo">{pesos(inv.balance)}</td>
+                                        </>
+                                    )}
                                     <td>
                                         <select className="input-field ap-select" value={inv.plannedPaymentMethod || ''} disabled={!editable(inv)}
                                             onChange={e => planificar(inv, 'plannedPaymentMethod', e.target.value)} aria-label="Medio de pago previsto">
@@ -296,7 +306,7 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
                                             {inv.status !== 'Pagado' && !isOperator && (
                                                 <button type="button" className="btn btn-primary" onClick={() => onPayAction(inv, cargar)}>Pagar</button>
                                             )}
-                                            <button type="button" className="btn btn-secondary" onClick={() => onHistory(inv, cargar)}>Pagos</button>
+                                            <button type="button" className="btn btn-secondary" onClick={() => onHistory(inv, cargar)}>{isOperator ? 'Ver detalle' : 'Pagos'}</button>
                                             {!isOperator && (
                                                 <button type="button" className="btn ap-borrar" onClick={() => setABorrar(inv)} title="Eliminar" aria-label="Eliminar">
                                                     <Trash2 size={18} />
@@ -309,7 +319,7 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
                         })}
                         {!loading && datos.items.length === 0 && (
                             <tr>
-                                <td colSpan={COLUMNAS.length + (isOperator ? 1 : 2)} className="ap-sin-datos">
+                                <td colSpan={columnas.length + (isOperator ? 1 : 2)} className="ap-sin-datos">
                                     No hay comprobantes con estos filtros.
                                 </td>
                             </tr>

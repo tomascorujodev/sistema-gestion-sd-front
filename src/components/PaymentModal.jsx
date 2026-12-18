@@ -49,6 +49,14 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
         setAnulando(null);
         setHuboCambios(false);
         cargarPagos(inicial.id);
+        // En la lista del Operator la fila no trae montos: el detalle los pide aparte.
+        if (inicial.balance == null) {
+            let vigente = true;
+            axios.get(`${API}/api/supplierinvoices/${inicial.id}`)
+                .then(r => { if (vigente) setInv(r.data); })
+                .catch(err => { if (vigente) setError(mensajeDeError(err, 'No se pudo cargar el detalle.')); });
+            return () => { vigente = false; };
+        }
     }, [isOpen, inicial, cargarPagos]);
 
     if (!isOpen || !inv) return null;
@@ -134,7 +142,7 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
             <div className="modal-content ap-modal" role="dialog" aria-labelledby="ap-pago-titulo">
                 <div className="modal-header">
                     <div>
-                        <h2 id="ap-pago-titulo"><Receipt size={22} /> {pagando ? 'Registrar pago' : 'Pagos'} · {inv.invoiceNumber || inv.concept}</h2>
+                        <h2 id="ap-pago-titulo"><Receipt size={22} /> {pagando ? 'Registrar pago' : esAdmin ? 'Pagos' : 'Detalle'} · {inv.invoiceNumber || inv.concept}</h2>
                         <p className="modal-subtitle">{inv.creditorName} · vence {fechaCorta(inv.dueDate)}</p>
                     </div>
                     <button type="button" onClick={cerrar} className="close-btn ap-cerrar" aria-label="Cerrar">×</button>
@@ -143,9 +151,9 @@ export default function PaymentModal({ isOpen, onClose, invoice: inicial, onSucc
                 <form onSubmit={confirmar} className="modal-form">
                     <div className="modal-body">
                         <div className="ap-resumen">
-                            <div><span>Total</span><strong>{pesos(inv.totalAmount)}</strong></div>
-                            <div><span>Pagado</span><strong className="ap-pagado">{pesos(inv.paidAmount)}</strong></div>
-                            <div><span>Saldo</span><strong className="ap-saldo">{pesos(inv.balance)}</strong></div>
+                            <div><span>Total</span><strong>{inv.totalAmount == null ? '…' : pesos(inv.totalAmount)}</strong></div>
+                            <div><span>Pagado</span><strong className="ap-pagado">{inv.paidAmount == null ? '…' : pesos(inv.paidAmount)}</strong></div>
+                            <div><span>Saldo</span><strong className="ap-saldo">{inv.balance == null ? '…' : pesos(inv.balance)}</strong></div>
                         </div>
 
                         {pagando && (

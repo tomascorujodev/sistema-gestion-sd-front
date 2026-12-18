@@ -4,6 +4,7 @@ import { Save, AlertCircle } from 'lucide-react';
 import ConfirmationModal from './ConfirmationModal';
 import CompraConItems from './CompraConItems';
 import { hoy, sumarDias } from '../fechas';
+import useSucursalOperando from '../useSucursalOperando';
 
 export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     // Initial state
@@ -16,7 +17,9 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
         entryDate: hoy(),
         dueDate: '',
         totalAmount: '',
-        hasShortages: false
+        hasShortages: false,
+        stockpiled: false,
+        branch: ''
     };
 
     const [formData, setFormData] = useState(initialState);
@@ -25,6 +28,8 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [successModal, setSuccessModal] = useState(false);
+    // Un Operator carga para su sucursal; un Admin la elige.
+    const { propia, sucursales } = useSucursalOperando();
 
     useEffect(() => {
         fetchSuppliers();
@@ -63,7 +68,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
         });
     };
 
-    const cambiarTipo = (tipo) => setFormData({ ...formData, tipo, supplierId: '', otherCreditorId: '', hasShortages: false });
+    const cambiarTipo = (tipo) => setFormData({ ...formData, tipo, supplierId: '', otherCreditorId: '', hasShortages: false, stockpiled: false });
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -77,6 +82,8 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                 supplierId: esProveedor ? parseInt(formData.supplierId) : null,
                 otherCreditorId: esProveedor ? null : parseInt(formData.otherCreditorId),
                 concept: formData.concept.trim() || null,
+                branch: propia || formData.branch || null,
+                stockpiled: esProveedor && formData.stockpiled,
                 totalAmount: parseFloat(formData.totalAmount),
                 paidAmount: 0,
                 status: 'Pendiente',
@@ -87,7 +94,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
             const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/supplierinvoices`, payload);
 
             setLoading(false);
-            setFormData(initialState); // Reset form
+            setFormData({ ...initialState, tipo: formData.tipo, branch: formData.branch }); // Reset form; tipo y sucursal quedan
 
             if (payload.hasShortages && onAddShortage) {
                 // Trigger shortage modal with the new invoice details
@@ -121,7 +128,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
             <h2 style={{ marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: 600, color: '#1e293b' }}>Carga de Facturas y Remitos</h2>
 
             <div className="tabs-container" style={{ marginBottom: '1.5rem' }} role="radiogroup" aria-label="Tipo de acreedor">
-                {[['Compra', 'Compra con productos'], ['Proveedor', 'Factura sin productos'], ['Otro acreedor', 'Pago a otro acreedor']].map(([t, label]) => (
+                {[['Compra', 'Compra con productos'], ['Proveedor', 'Factura sin productos'], ['Otro acreedor', 'Gasto de otro acreedor']].map(([t, label]) => (
                     <button key={t} type="button" role="radio" aria-checked={formData.tipo === t}
                         className={`tab-button ${formData.tipo === t ? 'active' : ''}`} onClick={() => cambiarTipo(t)}>
                         {label}
@@ -221,7 +228,43 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                             style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
                         />
                     </div>
+
+                    <div className="form-group">
+                        <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500, color: '#334155' }}>Sucursal</label>
+                        {propia ? (
+                            <input type="text" value={propia} readOnly className="input-field"
+                                style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', background: '#f1f5f9' }} />
+                        ) : (
+                            <select
+                                value={formData.branch}
+                                onChange={e => setFormData({ ...formData, branch: e.target.value })}
+                                required
+                                className="input-field"
+                                style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}
+                            >
+                                <option value="">Elegir sucursal…</option>
+                                {sucursales.map(s => <option key={s.id} value={s.code}>{s.name}</option>)}
+                            </select>
+                        )}
+                    </div>
                 </div>
+
+                {esProveedor && (
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 500, color: '#334155' }}>
+                        <input
+                            type="checkbox"
+                            checked={formData.stockpiled}
+                            onChange={e => setFormData({ ...formData, stockpiled: e.target.checked })}
+                            style={{ width: '1.25rem', height: '1.25rem' }}
+                        />
+                        En acopio
+                    </label>
+                    <p style={{ fontSize: '0.875rem', color: '#64748b', marginTop: '0.25rem', marginLeft: '1.75rem' }}>
+                        La mercadería queda guardada en el proveedor. Cuando llegue, un administrador la pasa a "Recibido" en Acreedores pendientes.
+                    </p>
+                </div>
+                )}
 
                 {esProveedor && (
                 <div className="form-group" style={{ marginBottom: '1.5rem' }}>

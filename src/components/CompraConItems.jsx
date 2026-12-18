@@ -387,7 +387,7 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
                         <span>Sucursal que recibe</span>
                         <select className="input-field" value={elegida} onChange={(e) => setElegida(e.target.value)}>
                             <option value="">Elegir sucursal…</option>
-                            {sucursales.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                            {sucursales.map((s) => <option key={s.id} value={s.code}>{s.name}</option>)}
                         </select>
                     </label>
                 )}

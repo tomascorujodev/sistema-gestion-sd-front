@@ -10,7 +10,7 @@ import '../Acreedores.css';
 
 /** Al entrar: lo que falta pagar. "Quitar filtros" vuelve acá. */
 const FILTROS_INICIALES = {
-    tipo: [], acreedor: [], status: ['Pendiente', 'Parcial'], branch: [], medio: [], day: [], week: [],
+    tipo: [], acreedor: [], status: ['Pendiente', 'Parcial'], branch: [], acopio: [], medio: [], day: [], week: [],
     comprobante: '', concepto: '',
     due: { from: '', to: '' }, entry: { from: '', to: '' },
     total: { min: null, max: null }, paid: { min: null, max: null }, balance: { min: null, max: null },
@@ -26,6 +26,7 @@ const COLUMNAS = [
     { id: 'concepto', label: 'Concepto', kind: 'text', sort: 'concepto' },
     { id: 'branch', label: 'Sucursal', kind: 'list', sort: 'branch' },
     { id: 'status', label: 'Estado', kind: 'list', sort: 'status' },
+    { id: 'acopio', label: 'Acopio', kind: 'list', sort: 'acopio' },
     { id: 'total', label: 'Importe', kind: 'range', sort: 'total', align: 'right' },
     { id: 'paid', label: 'Pagado', kind: 'range', sort: 'paid', align: 'right' },
     { id: 'balance', label: 'Saldo', kind: 'range', sort: 'balance', align: 'right' },
@@ -36,7 +37,7 @@ const COLUMNAS = [
 
 function parametros(f, q, sort, page, pageSize) {
     const p = new URLSearchParams();
-    ['tipo', 'acreedor', 'status', 'branch', 'medio', 'day', 'week'].forEach(k => f[k].forEach(v => p.append(k, v)));
+    ['tipo', 'acreedor', 'status', 'branch', 'acopio', 'medio', 'day', 'week'].forEach(k => f[k].forEach(v => p.append(k, v)));
     if (f.comprobante.trim()) p.set('comprobante', f.comprobante.trim());
     if (f.concepto.trim()) p.set('concepto', f.concepto.trim());
     if (f.due.from) p.set('dueFrom', f.due.from);
@@ -129,9 +130,11 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
 
     const planificar = async (inv, campo, valor) => {
         const antes = datos.items;
-        setDatos(d => ({ ...d, items: d.items.map(i => (i.id === inv.id ? { ...i, [campo]: valor || null } : i)) }));
+        // El acopio es true/false; el resto, texto (vacío = sin definir).
+        const local = typeof valor === 'boolean' ? valor : valor || null;
+        setDatos(d => ({ ...d, items: d.items.map(i => (i.id === inv.id ? { ...i, [campo]: local } : i)) }));
         try {
-            await axios.patch(`${API}/api/supplierinvoices/${inv.id}`, { [campo]: valor || null });
+            await axios.patch(`${API}/api/supplierinvoices/${inv.id}`, { [campo]: typeof valor === 'boolean' ? String(valor) : valor || null });
             cargarOpciones();
         } catch (err) {
             setDatos(d => ({ ...d, items: antes }));
@@ -253,6 +256,17 @@ export default function PendingInvoices({ onPayAction, onPayMany, onHistory }) {
                                     <td className="ap-concepto" title={inv.concept || ''}>{inv.concept || '—'}</td>
                                     <td>{inv.branch || '—'}</td>
                                     <td><span className={`status-badge ${BADGE[inv.status] || ''}`}>{inv.status}</span></td>
+                                    <td>
+                                        {inv.supplierId == null ? '—' : isOperator ? (
+                                            <span className={`status-badge ${inv.stockpiled ? 'warning' : 'success'}`}>{inv.stockpiled ? 'En acopio' : 'Recibido'}</span>
+                                        ) : (
+                                            <select className="input-field ap-select" value={inv.stockpiled ? 'si' : 'no'}
+                                                onChange={e => planificar(inv, 'stockpiled', e.target.value === 'si')} aria-label="Acopio">
+                                                <option value="no">Recibido</option>
+                                                <option value="si">En acopio</option>
+                                            </select>
+                                        )}
+                                    </td>
                                     <td className="ap-num">{pesos(inv.totalAmount)}</td>
                                     <td className="ap-num ap-pagado">{pesos(inv.paidAmount)}</td>
                                     <td className="ap-num ap-saldo">{pesos(inv.balance)}</td>

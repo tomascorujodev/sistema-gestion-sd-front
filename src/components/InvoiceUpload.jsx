@@ -5,12 +5,14 @@ import ConfirmationModal from './ConfirmationModal';
 import CompraConItems from './CompraConItems';
 import { hoy, sumarDias } from '../fechas';
 import useSucursalOperando from '../useSucursalOperando';
+import usePedidosSinFactura, { textoPedido } from '../usePedidosSinFactura';
 
 export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     // Initial state
     const initialState = {
         tipo: 'Compra',
         supplierId: '',
+        pedidoId: '',
         otherCreditorId: '',
         concept: '',
         invoiceNumber: '',
@@ -50,6 +52,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
     };
 
     const esProveedor = formData.tipo === 'Proveedor';
+    const pedidos = usePedidosSinFactura(esProveedor ? formData.supplierId : '');
 
     const handleSupplierChange = (e) => {
         const id = e.target.value;
@@ -64,11 +67,12 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
         setFormData({
             ...formData,
             [esProveedor ? 'supplierId' : 'otherCreditorId']: id,
+            pedidoId: '',
             dueDate
         });
     };
 
-    const cambiarTipo = (tipo) => setFormData({ ...formData, tipo, supplierId: '', otherCreditorId: '', hasShortages: false, stockpiled: false });
+    const cambiarTipo = (tipo) => setFormData({ ...formData, tipo, supplierId: '', pedidoId: '', otherCreditorId: '', hasShortages: false, stockpiled: false });
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -76,7 +80,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
         setError('');
 
         try {
-            const { tipo: _tipo, ...datos } = formData;
+            const { tipo: _tipo, pedidoId, ...datos } = formData;
             const payload = {
                 ...datos,
                 supplierId: esProveedor ? parseInt(formData.supplierId) : null,
@@ -91,7 +95,7 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                 dueDate: new Date(formData.dueDate).toISOString()
             };
 
-            const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/supplierinvoices`, payload);
+            const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/supplierinvoices`, payload, { params: pedidoId ? { pedidoId } : {} });
 
             setLoading(false);
             setFormData({ ...initialState, tipo: formData.tipo, branch: formData.branch }); // Reset form; tipo y sucursal quedan
@@ -248,6 +252,18 @@ export default function InvoiceUpload({ onSuccess, onAddShortage }) {
                         )}
                     </div>
                 </div>
+
+                {pedidos.length > 0 && (
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                    <label htmlFor="factura-pedido" style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500, color: '#334155' }}>¿Es de un pedido?</label>
+                    <select id="factura-pedido" className="input-field" value={formData.pedidoId}
+                        onChange={e => setFormData({ ...formData, pedidoId: e.target.value })}
+                        style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1' }}>
+                        <option value="">No es de un pedido</option>
+                        {pedidos.map(p => <option key={p.id} value={p.id}>{textoPedido(p)}</option>)}
+                    </select>
+                </div>
+                )}
 
                 {esProveedor && (
                 <div className="form-group" style={{ marginBottom: '1rem' }}>

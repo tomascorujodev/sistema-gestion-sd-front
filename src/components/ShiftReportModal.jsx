@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Copy, Check, ClipboardList, PenTool, MessageSquare, Clock, User, Calendar, DollarSign, AlertCircle, Package } from 'lucide-react';
 import { diaLocal, hoy } from '../fechas';
+import { textoAjuste } from '../saldoInicial';
 
 export default function ShiftReportModal({ isOpen, onClose, shift, employee }) {
     const [reportText, setReportText] = useState('');
@@ -106,6 +107,9 @@ export default function ShiftReportModal({ isOpen, onClose, shift, employee }) {
             const getIcon = (val) => val >= 0 ? '🟢' : '🔴';
             text += `💰 *DETALLE DE CAJA*\n`;
             text += `   • Inicial: $${cashRegisterData.initialBalance?.toLocaleString('es-AR')}\n`;
+            if (cashRegisterData.initialAdjustment) {
+                text += `     (saldo inicial editado: ${textoAjuste(cashRegisterData.initialAdjustment)} del turno anterior)\n`;
+            }
             text += `   • Ventas Efec.: $${cashRegisterData.cashSales?.toLocaleString('es-AR')}\n`;
             text += `   • Gastos: $${cashRegisterData.expenses?.toLocaleString('es-AR')}\n`;
             text += `   ---------------------------\n`;

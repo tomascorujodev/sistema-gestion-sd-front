@@ -3,42 +3,81 @@ import axios from 'axios';
 import { DollarSign, Plus, CheckCircle, AlertTriangle } from 'lucide-react';
 import '../Products.css';
 import { useAuth } from '../context/AuthContext';
+import DiferenciaInicial from '../components/DiferenciaInicial';
+import LoyaltyBranchSelect from '../components/LoyaltyBranchSelect';
+import { centavos } from '../acreedores';
+import { API, fecha, mensajeDeError } from '../facturacion';
+import { SIN_DIFERENCIA, ajusteDe, errorDiferencia, saldoDejado } from '../saldoInicial';
+
+const VACIO = {
+    shift: 'Mañana',
+    initialBalance: '',
+    cashSales: '',
+    expenses: '',
+    billCount: '',
+    cashWithdrawals: '',
+    withdrawalEmployeeId: ''
+};
 
 export default function CashRegister() {
     const { user, activeShift } = useAuth();
     const [employees, setEmployees] = useState([]);
     const [summary, setSummary] = useState(null);
-    const [formData, setFormData] = useState({
-        shift: 'Mañana',
-        initialBalance: '',
-        cashSales: '',
-        expenses: '',
-        billCount: '',
-        cashWithdrawals: '',
-        withdrawalEmployeeId: ''
-    });
+    const [formData, setFormData] = useState(VACIO);
     const [successModal, setSuccessModal] = useState({ show: false, message: '', type: 'success' });
+
+    const isAdmin = user?.role === 'Admin';
+    // El operador cierra siempre la caja de su sucursal; el Admin elige cuál cada vez que entra.
+    const [sucursal, setSucursal] = useState('');
+    const [sucursales, setSucursales] = useState([]);
+    const [anterior, setAnterior] = useState(null); // último cierre de esa caja
+    const [cargado, setCargado] = useState(false);
+    const [errorSaldo, setErrorSaldo] = useState('');
+    const [diferencia, setDiferencia] = useState(SIN_DIFERENCIA);
+    const [guardando, setGuardando] = useState(false);
+    const [recarga, setRecarga] = useState(0);
 
     useEffect(() => {
         fetchEmployees();
         fetchSummary();
-        fetchLastRegister();
     }, []);
 
-    const fetchLastRegister = async () => {
-        try {
-            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/cashregister/last`);
-            if (response.status === 200 && response.data) {
-                // Set initial balance to last bill count (Arqueo de billetes)
-                setFormData(prev => ({
-                    ...prev,
-                    initialBalance: response.data.billCount || ''
-                }));
-            }
-        } catch (err) {
-            console.error("Error fetching last register:", err);
-        }
+    useEffect(() => {
+        if (!isAdmin) return;
+        axios.get(`${API}/api/store-branches`).then(({ data }) => setSucursales(data)).catch(() => setSucursales([]));
+    }, [isAdmin]);
+
+    useEffect(() => {
+        if (isAdmin && !sucursal) return;
+        let vigente = true;
+        axios.get(`${API}/api/cashregister/last`, { params: isAdmin ? { branch: sucursal } : {} })
+            .then(({ status, data }) => {
+                if (!vigente) return;
+                setAnterior(status === 200 && data ? data : null);
+                setCargado(true);
+            })
+            .catch((err) => { if (vigente) setErrorSaldo(mensajeDeError(err, 'No se pudo cargar el saldo inicial. Recargá la página.')); });
+        return () => { vigente = false; };
+    }, [isAdmin, sucursal, recarga]);
+
+    /** Vuelve a pedir el saldo antes de dejar guardar otra vez. */
+    const pedirSaldo = () => {
+        setCargado(false);
+        setErrorSaldo('');
+        setAnterior(null);
+        setDiferencia(SIN_DIFERENCIA);
+        setRecarga((n) => n + 1);
     };
+
+    const elegirSucursal = (codigo) => {
+        setSucursal(codigo);
+        setFormData(VACIO);
+        pedirSaldo();
+    };
+
+    // Lo que dejó el cierre anterior. En una caja sin cierres se escribe a mano.
+    const base = anterior ? saldoDejado(anterior) : (parseFloat(formData.initialBalance) || 0);
+    const saldoInicial = centavos(base + (anterior ? ajusteDe(diferencia) : 0));
 
     const fetchSummary = async () => {
         try {
@@ -59,13 +98,12 @@ export default function CashRegister() {
     };
 
     const calculateBalanceDifference = () => {
-        const initial = parseFloat(formData.initialBalance) || 0;
         const sales = parseFloat(formData.cashSales) || 0;
         const expenses = parseFloat(formData.expenses) || 0;
         const bills = parseFloat(formData.billCount) || 0;
         const withdrawals = parseFloat(formData.cashWithdrawals) || 0;
 
-        const expectedBalance = initial + sales - expenses;
+        const expectedBalance = saldoInicial + sales - expenses;
         const actualBalance = bills + withdrawals;
         return (expectedBalance - actualBalance).toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
     };
@@ -77,6 +115,12 @@ export default function CashRegister() {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        const invalida = errorDiferencia(diferencia, base);
+        if (invalida) {
+            setSuccessModal({ show: true, message: invalida, type: 'error' });
+            return;
+        }
+        setGuardando(true);
         try {
             const parseNum = (val) => {
                 const num = parseFloat(val);
@@ -85,7 +129,10 @@ export default function CashRegister() {
 
             const data = {
                 shift: formData.shift,
-                initialBalance: parseNum(formData.initialBalance),
+                branch: isAdmin ? sucursal : null,
+                initialBalance: saldoInicial,
+                initialAdjustment: ajusteDe(diferencia),
+                initialAdjustmentNote: diferencia.nota,
                 cashSales: parseNum(formData.cashSales),
                 expenses: parseNum(formData.expenses),
                 billCount: parseNum(formData.billCount),
@@ -97,15 +144,8 @@ export default function CashRegister() {
             await axios.post(`${import.meta.env.VITE_API_URL}/api/cashregister`, data);
 
             // Reset form
-            setFormData({
-                shift: 'Mañana',
-                initialBalance: '',
-                cashSales: '',
-                expenses: '',
-                billCount: '',
-                cashWithdrawals: '',
-                withdrawalEmployeeId: ''
-            });
+            setFormData(VACIO);
+            pedirSaldo();
 
             setSuccessModal({
                 show: true,
@@ -119,8 +159,8 @@ export default function CashRegister() {
             let errorMessage = 'Error al guardar el registro de caja. Verifique que todos los campos obligatorios estén completos.';
             if (serverMessage === "Ya existe un cierre de caja para este turno.") {
                 errorMessage = "Ya existe un cierre de caja registrado para el turno actual.";
-            } else if (serverMessage) {
-                errorMessage = `Error del servidor: ${serverMessage}`;
+            } else {
+                errorMessage = mensajeDeError(err, errorMessage);
             }
 
             setSuccessModal({
@@ -128,16 +168,26 @@ export default function CashRegister() {
                 message: errorMessage,
                 type: 'error'
             });
+        } finally {
+            setGuardando(false);
         }
     };
-
-    const isAdmin = user && user.role === 'Admin';
 
     return (
         <div className="container">
             <div className="page-header">
                 <h1>Cierre de Caja</h1>
+                {isAdmin && <LoyaltyBranchSelect elegida={sucursal} sucursales={sucursales} onChange={elegirSucursal} />}
             </div>
+
+            {isAdmin && (
+                <div className="notice notice--info">
+                    {sucursal
+                        ? 'El cierre queda registrado a tu nombre. Si hay un turno abierto en esa sucursal, es el cierre de ese turno.'
+                        : 'Elegí la sucursal de la caja que vas a cerrar.'}
+                </div>
+            )}
+            {errorSaldo && <div className="notice notice--danger" role="alert">{errorSaldo}</div>}
 
             {summary && summary.count > 0 && (
                 <div style={{ background: '#f8fafc', padding: '1rem 2rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -163,6 +213,7 @@ export default function CashRegister() {
 
             <div style={{ background: 'white', padding: '2rem', borderRadius: '0.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
                 <form onSubmit={handleSubmit}>
+                    <fieldset disabled={!cargado || guardando} style={{ border: 'none', margin: 0, padding: 0, minWidth: 0 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.5rem', marginBottom: '1.5rem' }}>
                         <div>
                             <label className="input-label">Turno *</label>
@@ -180,15 +231,16 @@ export default function CashRegister() {
                             <label className="input-label">Saldo Inicial *</label>
                             <input
                                 type="number"
-                                value={formData.initialBalance}
+                                value={anterior ? saldoInicial : formData.initialBalance}
                                 onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
                                 className="input-field"
                                 step="0.01"
                                 placeholder="0.00"
                                 required
-                                readOnly
-                                style={{ backgroundColor: '#f3f4f6', color: '#6b7280', cursor: 'not-allowed' }}
+                                readOnly={!!anterior}
+                                style={anterior ? { backgroundColor: '#f3f4f6', color: '#6b7280', cursor: 'not-allowed' } : {}}
                             />
+                            {cargado && !anterior && <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.25rem' }}>Primer cierre de esta caja: cargá la plata con la que arrancó.</div>}
                         </div>
                         <div>
                             <label className="input-label">Efectivo + Cobranzas *</label>
@@ -254,6 +306,10 @@ export default function CashRegister() {
                                 ))}
                             </select>
                         </div>
+                        {anterior && (
+                            <DiferenciaInicial base={base} valor={diferencia} onChange={setDiferencia}
+                                anterior={`${anterior.shift}, ${fecha(anterior.date)}`} />
+                        )}
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '2rem' }}>
@@ -278,6 +334,7 @@ export default function CashRegister() {
                         <Plus size={20} style={{ marginRight: '0.5rem' }} />
                         Guardar Registro de Caja
                     </button>
+                    </fieldset>
                 </form>
             </div>
             {successModal.show && (

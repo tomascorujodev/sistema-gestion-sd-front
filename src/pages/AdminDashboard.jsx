@@ -3,6 +3,11 @@ import axios from 'axios';
 import { DollarSign, Trash2, Edit, AlertCircle, Save, X, CheckCircle, AlertTriangle } from 'lucide-react';
 import '../Products.css';
 import Pagination from '../components/Pagination';
+import DiferenciaInicial from '../components/DiferenciaInicial';
+import LoyaltyBranchSelect from '../components/LoyaltyBranchSelect';
+import { centavos } from '../acreedores';
+import { API, mensajeDeError } from '../facturacion';
+import { SIN_DIFERENCIA, ajusteDe, diferenciaDe, errorDiferencia, textoAjuste } from '../saldoInicial';
 
 export default function AdminDashboard() {
     const [cashRegisters, setCashRegisters] = useState([]);
@@ -10,6 +15,9 @@ export default function AdminDashboard() {
     const [loading, setLoading] = useState(true);
     const [editingId, setEditingId] = useState(null);
     const [filterStatus, setFilterStatus] = useState('all');
+    const [filterBranch, setFilterBranch] = useState('');
+    const [sucursales, setSucursales] = useState([]);
+    const [diferencia, setDiferencia] = useState(SIN_DIFERENCIA);
     const [uncontrolledSum, setUncontrolledSum] = useState(0);
     const [successModal, setSuccessModal] = useState({ show: false, message: '', type: 'success' });
 
@@ -32,13 +40,19 @@ export default function AdminDashboard() {
     useEffect(() => {
         fetchCashRegisters();
         fetchEmployees();
-    }, [page, pageSize, filterStatus]);
+    }, [page, pageSize, filterStatus, filterBranch]);
+
+    useEffect(() => {
+        axios.get(`${API}/api/store-branches`).then(({ data }) => setSucursales(data)).catch(() => setSucursales([]));
+    }, []);
+
+    const nombreSucursal = (codigo) => sucursales.find((s) => s.code === codigo)?.name || codigo || '-';
 
     const fetchCashRegisters = async () => {
         try {
             setLoading(true);
             const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/cashregister`, {
-                params: { page, pageSize, status: filterStatus }
+                params: { page, pageSize, status: filterStatus, branch: filterBranch || undefined }
             });
             if (response.data.items) {
                 setCashRegisters(response.data.items);
@@ -69,7 +83,7 @@ export default function AdminDashboard() {
         if (window.confirm('¿Está seguro de eliminar este registro?')) {
             try {
                 await axios.delete(`${import.meta.env.VITE_API_URL}/api/cashregister/${id}`);
-                setCashRegisters(cashRegisters.filter(c => c.id !== id));
+                fetchCashRegisters(); // borrar también puede cambiar la diferencia del anterior
             } catch (err) {
                 alert('Failed to delete entry');
             }
@@ -78,9 +92,13 @@ export default function AdminDashboard() {
 
     const handleEdit = (cr) => {
         setEditingId(cr.id);
+        setDiferencia(diferenciaDe(cr));
         setFormData({
             shift: cr.shift,
-            initialBalance: cr.initialBalance,
+            branch: cr.branch || '',
+            sinSucursal: !cr.branch,
+            initialBalance: centavos(cr.initialBalance - (cr.initialAdjustment || 0)), // sin la diferencia
+            nextShiftAdjustment: cr.nextShiftAdjustment || 0,
             cashSales: cr.cashSales,
             expenses: cr.expenses,
             billCount: cr.billCount,
@@ -106,14 +124,14 @@ export default function AdminDashboard() {
     };
 
     const calculateBalanceDifference = () => {
-        const initial = parseFloat(formData.initialBalance) || 0;
+        const initial = (parseFloat(formData.initialBalance) || 0) + ajusteDe(diferencia);
         const sales = parseFloat(formData.cashSales) || 0;
         const expenses = parseFloat(formData.expenses) || 0;
         const bills = parseFloat(formData.billCount) || 0;
         const withdrawals = parseFloat(formData.cashWithdrawals) || 0;
 
         const expectedBalance = initial + sales - expenses;
-        const actualBalance = bills + withdrawals;
+        const actualBalance = bills + withdrawals + (formData.nextShiftAdjustment || 0);
         return (expectedBalance - actualBalance).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     };
 
@@ -124,10 +142,19 @@ export default function AdminDashboard() {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        const base = parseFloat(formData.initialBalance) || 0;
+        const invalida = errorDiferencia(diferencia, base);
+        if (invalida) {
+            setSuccessModal({ show: true, message: invalida, type: 'error' });
+            return;
+        }
         try {
             const data = {
                 shift: formData.shift,
-                initialBalance: parseFloat(formData.initialBalance),
+                branch: formData.branch || null,
+                initialBalance: centavos(base + ajusteDe(diferencia)),
+                initialAdjustment: ajusteDe(diferencia),
+                initialAdjustmentNote: diferencia.nota,
                 cashSales: parseFloat(formData.cashSales),
                 expenses: parseFloat(formData.expenses),
                 billCount: parseFloat(formData.billCount),
@@ -151,7 +178,7 @@ export default function AdminDashboard() {
             console.error(err);
             setSuccessModal({
                 show: true,
-                message: 'Hubo un error al actualizar el registro. Intente nuevamente.',
+                message: mensajeDeError(err, 'Hubo un error al actualizar el registro. Intente nuevamente.'),
                 type: 'error'
             });
         }
@@ -230,12 +257,17 @@ export default function AdminDashboard() {
                         {status === 'all' ? 'Todos' : status}
                     </button>
                 ))}
+                <select className="form-select" style={{ marginLeft: 'auto', width: 'auto' }} value={filterBranch} aria-label="Filtrar por sucursal"
+                    onChange={(e) => { setFilterBranch(e.target.value); setPage(1); }}>
+                    <option value="">Todas las sucursales</option>
+                    {sucursales.map((s) => <option key={s.id} value={s.code}>{s.name}</option>)}
+                </select>
             </div>
 
             {editingId && (
                 <div style={{ background: 'white', padding: '2rem', borderRadius: '0.5rem', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', marginBottom: '2rem', border: '2px solid var(--primary-color)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                        <h2 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Editar Cierre</h2>
+                        <h2 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Editar Cierre{!formData.sinSucursal && ` · ${nombreSucursal(formData.branch)}`}</h2>
                         <button onClick={handleCancelEdit} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280' }}>
                             <X size={24} />
                         </button>
@@ -243,6 +275,13 @@ export default function AdminDashboard() {
 
                     <form onSubmit={handleSubmit}>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.5rem', marginBottom: '1.5rem' }}>
+                            {formData.sinSucursal && (
+                                <div style={{ gridColumn: '1 / -1' }}>
+                                    <label className="input-label">Sucursal * (este cierre viejo no la tiene guardada)</label>
+                                    <LoyaltyBranchSelect elegida={formData.branch} sucursales={sucursales}
+                                        onChange={(branch) => setFormData({ ...formData, branch })} />
+                                </div>
+                            )}
                             <div>
                                 <label className="input-label">Turno *</label>
                                 <select
@@ -256,7 +295,7 @@ export default function AdminDashboard() {
                                 </select>
                             </div>
                             <div>
-                                <label className="input-label">Saldo Inicial *</label>
+                                <label className="input-label">Saldo Inicial (del cierre anterior) *</label>
                                 <input
                                     type="number"
                                     value={formData.initialBalance}
@@ -337,6 +376,7 @@ export default function AdminDashboard() {
                                     <option value="Controlado">Controlado</option>
                                 </select>
                             </div>
+                            <DiferenciaInicial base={parseFloat(formData.initialBalance) || 0} valor={diferencia} onChange={setDiferencia} />
                         </div>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '2rem' }}>
@@ -372,6 +412,7 @@ export default function AdminDashboard() {
                     <thead>
                         <tr>
                             <th>Fecha</th>
+                            <th>Sucursal</th>
                             <th>Turno</th>
                             <th>Saldo Inicial</th>
                             <th>Efectivo + Cobranzas</th>
@@ -388,14 +429,26 @@ export default function AdminDashboard() {
                         {cashRegisters.map((item) => (
                             <tr key={item.id} style={item.isEdited ? { backgroundColor: '#fffbeb' } : {}}>
                                 <td>{new Date(item.date).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })}</td>
-                                <td>{item.shift}</td>
-                                <td>${item.initialBalance.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+                                <td>{nombreSucursal(item.branch)}</td>
+                                <td>
+                                    {item.shift}
+                                    {item.createdByAdmin && <div><span className="badge badge--info">Cerrado por admin {item.createdBy}</span></div>}
+                                </td>
+                                <td>
+                                    ${item.initialBalance.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                    {!!item.initialAdjustment && (
+                                        <div><span className="badge badge--warning" title={item.initialAdjustmentNote || undefined}>Saldo inicial editado ({textoAjuste(item.initialAdjustment)})</span></div>
+                                    )}
+                                </td>
                                 <td>${item.cashSales.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                                 <td>${item.expenses.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                                 <td>${item.billCount.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                                 <td>${item.cashWithdrawals.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
                                 <td style={{ color: item.balanceDifference != 0 ? '#dc2626' : '#059669', fontWeight: 600 }}>
                                     ${item.balanceDifference.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                    {!!item.nextShiftAdjustment && (
+                                        <div><span className="badge badge--warning">Corregido por el turno siguiente ({textoAjuste(item.nextShiftAdjustment)})</span></div>
+                                    )}
                                 </td>
                                 <td>{item.withdrawalEmployee?.name || '-'}</td>
                                 <td>
@@ -420,7 +473,7 @@ export default function AdminDashboard() {
                                     </select>
                                     {item.isEdited && (
                                         <div style={{ display: 'flex', alignItems: 'center', color: '#d97706', fontSize: '0.7rem', fontWeight: 600, marginTop: '0.25rem' }}>
-                                            <AlertCircle size={10} style={{ marginRight: '2px' }} /> Editado
+                                            <AlertCircle size={10} style={{ marginRight: '2px' }} /> Editado{item.lastEditedBy && ` por ${item.lastEditedBy}`}
                                         </div>
                                     )}
                                 </td>
@@ -447,7 +500,7 @@ export default function AdminDashboard() {
                         ))}
                         {cashRegisters.length === 0 && (
                             <tr>
-                                <td colSpan="11" style={{ textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
+                                <td colSpan="12" style={{ textAlign: 'center', padding: '2rem', color: '#6b7280' }}>
                                     No hay registros de caja aún
                                 </td>
                             </tr>

@@ -9,6 +9,7 @@ import { API, mensajeDeError } from '../facturacion';
 import { pesos, centavos, fechaCorta } from '../acreedores';
 import { hoy, sumarDias } from '../fechas';
 import useSucursalOperando from '../useSucursalOperando';
+import usePedidosSinFactura, { textoPedido } from '../usePedidosSinFactura';
 import '../Compras.css';
 
 const TIPOS = [
@@ -33,6 +34,7 @@ const estadoInicial = () => ({
     bonificacion: '',
     total: null,
     remitoId: '',
+    pedidoId: '',
     renglones: [renglonVacio()],
 });
 
@@ -96,6 +98,9 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
             .catch(() => setRemitosDe({ proveedor: proveedorId, lista: [] }));
     }, [f.supplierId, esRemito]);
     const remitos = !esRemito && remitosDe.proveedor === f.supplierId ? remitosDe.lista : [];
+
+    const [guardadas, setGuardadas] = useState(0);
+    const pedidos = usePedidosSinFactura(esRemito ? '' : f.supplierId, guardadas);
 
     const revisar = (campo) => { const k = CLAVE_DUDOSO[campo]; if (k) setRevisados((r) => (r.has(k) ? r : new Set(r).add(k))); };
     const cambiar = (campo, valor) => { revisar(campo); setF((x) => ({ ...x, [campo]: valor })); };
@@ -169,7 +174,7 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
         revisar('supplierId');
         const p = proveedores.find((x) => x.id === Number(id));
         setF((x) => ({
-            ...x, supplierId: id, remitoId: '',
+            ...x, supplierId: id, remitoId: '', pedidoId: '',
             cuit: p?.cuit ?? x.cuit,
             vencimiento: p && x.fecha ? sumarDias(x.fecha, p.paymentDueDays || 0) : x.vencimiento,
         }));
@@ -261,6 +266,7 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
                 discountPercent: bonif,
                 total: f.total ?? 0,
                 linkedRemitoId: vinculada ? Number(f.remitoId) : null,
+                supplierOrderId: !esRemito && f.pedidoId ? Number(f.pedidoId) : null,
                 items: usados.map((r) => ({
                     productId: r.producto.id,
                     supplierCode: r.codigo || null,
@@ -270,6 +276,7 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
                 })),
             });
             setListo(data);
+            setGuardadas((n) => n + 1);
             setF(estadoInicial());
             setLectura(lecturaInicial);
             setRevisados(new Set());
@@ -397,6 +404,15 @@ export default function CompraConItems({ onSuccess, borrador = null }) {
                         <select className="input-field" value={f.remitoId} onChange={(e) => elegirRemito(e.target.value)}>
                             <option value="">No, la mercadería entra con esta factura</option>
                             {remitos.map((r) => <option key={r.id} value={r.id}>{r.comprobante} · {fechaCorta(r.date)} · {r.units} u.</option>)}
+                        </select>
+                    </label>
+                )}
+                {pedidos.length > 0 && (
+                    <label className="compra-campo compra-campo--ancho">
+                        <span>¿Es de un pedido?</span>
+                        <select className="input-field" value={f.pedidoId} onChange={(e) => cambiar('pedidoId', e.target.value)}>
+                            <option value="">No es de un pedido</option>
+                            {pedidos.map((p) => <option key={p.id} value={p.id}>{textoPedido(p)}</option>)}
                         </select>
                     </label>
                 )}

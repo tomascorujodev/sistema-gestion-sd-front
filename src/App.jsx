@@ -17,6 +17,8 @@ import ShippingConfig from './pages/ShippingConfig';
 import EmployeeManagement from './pages/EmployeeManagement';
 import CashRegister from './pages/CashRegister';
 import CashRegisterLog from './pages/CashRegisterLog';
+import CajaGrande from './pages/CajaGrande';
+import Proyectados from './pages/Proyectados';
 import CustomerOrders from './pages/CustomerOrders';
 import Branches from './pages/Branches';
 import Dashboard from './pages/Dashboard';
@@ -92,6 +94,8 @@ function App() {
               <Route path="/employees" element={<EmployeeManagement />} />
               <Route path="/admin" element={<AdminDashboard />} />
               <Route path="/cash-register-log" element={<CashRegisterLog />} />
+              <Route path="/caja-grande" element={<CajaGrande />} />
+              <Route path="/proyectados" element={<Proyectados />} />
               <Route path="/design" element={<Design />} />
               <Route path="/shipping" element={<ShippingConfig />} />
               <Route path="/branches" element={<Branches />} />

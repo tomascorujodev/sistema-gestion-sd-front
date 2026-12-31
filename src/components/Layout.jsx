@@ -195,6 +195,8 @@ export default function Layout() {
         { to: '/facturacion/cuentas', label: 'Cuentas corrientes' }
     ];
     const cajaItems = [
+        { to: '/caja-grande', label: 'Caja Grande' },
+        { to: '/proyectados', label: 'Proyectados' },
         { to: '/cierres-caja', label: 'Cierres de caja' },
         { to: '/admin', label: 'Historial de Caja' },
         { to: '/cash-register-log', label: 'Registro de Caja' }

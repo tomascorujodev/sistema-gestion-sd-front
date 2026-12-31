@@ -17,7 +17,7 @@ Toda dependencia directa de npm tiene que estar en esta tabla con versión exact
 
 | Paquete | Versión | Licencia | Para qué | Alternativa descartada | Estado |
 |---|---|---|---|---|---|
-| axios | 1.20.0 | MIT | Llamadas a la API (componentes y páginas) | `fetch` nativo (implica tocar todas las llamadas) | **Actualizada** 2026-10-25 (1.13.2 → 1.20.0, vulnerabilidades altas) |
+| axios | 1.23.0 | MIT | Llamadas a la API (componentes y páginas) | `fetch` nativo (implica tocar todas las llamadas) | **Actualizada** 2026-12-30 (1.20.0 → 1.23.0, vulnerabilidades altas) |
 | lucide-react | 0.554.0 | ISC | Íconos | — | Existente — revisar |
 | react | 19.2.0 | MIT | UI | — | Existente — revisar |
 | react-dom | 19.2.0 | MIT | UI | — | Existente — revisar |
@@ -53,3 +53,4 @@ Fijadas por SHA de commit. El workflow de Azure (`azure-static-web-apps-*.yml`) 
 - **2026-10-26** — CI de staging: actions/checkout v7.0.1, actions/setup-node v7.1.0 (por SHA), cloudflared 2026.10.0 en el runner.
 - **2026-11-03** — `follow-redirects` (transitiva de axios) 1.16.1 → 1.16.2 solo en el lockfile (`npm update follow-redirects`), aprobada por el responsable. Vulnerabilidad alta GHSA-mrwp-f3q8-3g9p que frenaba el `npm audit` del CI. Excepción a las 2 semanas (publicada 2026-10-25): es el arreglo de seguridad. Quedan 6 moderadas de `minimatch` en eslint (solo desarrollo, sin arreglo publicado).
 - **2026-12-02** — Aprobado por el responsable para destrabar el `npm audit` del CI. `react-router-dom` y `react-router` pasan de 7.18.4 a 7.18.7 (patch, versión exacta): corrige 2 vulnerabilidades altas, GHSA-2rq8-3rm6-2w8f y GHSA-qhgm-jj2j-75wj. `cross-spawn`, transitiva de eslint y solo de desarrollo, pasa de 7.0.6 a 7.1.2 en el lockfile (`npm audit fix`): corrige la crítica GHSA-ghv9-86vm-4v8m. Rige la excepción a las 2 semanas porque son arreglos de seguridad.
+- **2026-12-30** — Aprobado por el responsable para destrabar el `npm audit` del CI. `axios` pasa de 1.20.0 a 1.23.0 (versión exacta): corrige las altas GHSA-6746-99mh-37fc y GHSA-26pv-57r2-4g6r; deja de usar `proxy-from-env`. En el lockfile, transitivas solo de desarrollo (`npm audit fix`): `js-yaml` (eslint) 4.3.2 → 4.3.3, alta GHSA-2xrw-5p2q-h55j, y `semver` (@babel/core) 6.3.1 → 6.3.2, moderada GHSA-rfgr-cjwv-66j6. Rige la excepción a las 2 semanas (axios 1.23.0 se publicó el 2026-12-22) porque son arreglos de seguridad. Después: 0 vulnerabilidades.
